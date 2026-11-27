@@ -81,7 +81,8 @@ mcp = FastMCP(
 from mcp.server.fastmcp import Context
 from app.models.api_key import ApiKey
 from app.core.config import settings
-from jose import jwt, JWTError
+from app.core.clerk import verify_clerk_token
+from jwt import PyJWTError
 import hashlib
 
 def hash_key(key: str) -> str:
@@ -167,18 +168,15 @@ async def get_current_user(db, ctx: Context = None, required_scope: str = None):
                 user = result_user.scalars().first()
                 key_record_name = key_record.name
         
-        # B. OAuth2 Access Token (JWT)
+        # B. Clerk Session JWT
         else:
             try:
-                # Verify JWT
-                payload = jwt.decode(api_key, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-                user_id: str = payload.get("sub")
-                
-                # For JWT, assume full user access within MCP for now, or decode scopes if added to JWT later
-                if user_id:
-                    result = await db.execute(select(User).filter(User.id == int(user_id)))
+                payload = await verify_clerk_token(api_key)
+                clerk_id: str = payload.get("sub")
+                if clerk_id:
+                    result = await db.execute(select(User).filter(User.clerk_id == clerk_id))
                     user = result.scalars().first()
-            except JWTError:
+            except PyJWTError:
                 # Invalid or expired token
                 pass
 

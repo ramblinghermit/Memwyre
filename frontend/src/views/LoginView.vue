@@ -205,13 +205,10 @@
               </div>
             </div>
 
-            <!-- Turnstile captcha container -->
-            <div id="turnstile-container" class="flex justify-center my-2"></div>
-
             <!-- Submit Button -->
             <button
               type="submit"
-              :disabled="loading || !turnstileToken"
+              :disabled="loading"
               class="w-full flex justify-center items-center py-2.5 px-4 rounded-lg text-sm font-medium text-white bg-[#1D9BF0] hover:bg-[#1A8CD8] shadow-sm disabled:opacity-50 transition-all duration-200 cursor-pointer"
             >
               <LoadingLogo v-if="loading" size="sm" class="mr-2 h-4 w-4" />
@@ -251,7 +248,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, onMounted, nextTick } from 'vue';
+import { useSignIn } from '@clerk/vue';
 import { useAuthStore } from '../stores/auth';
 import { useRouter, useRoute } from 'vue-router';
 import { useToast } from 'vue-toastification';
@@ -266,34 +264,16 @@ const showPassword = ref(false);
 const emailError = ref('');
 const loading = ref(false);
 const error = ref('');
-const turnstileToken = ref('');
-const turnstileId = ref(null);
 const lastKnownUser = ref(null);
 const lastProvider = ref(null);
 
+const { signIn, setActive } = useSignIn();
 const authStore = useAuthStore();
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
 
-const loadTurnstile = () => {
-  if (typeof window !== 'undefined' && window.turnstile && document.getElementById('turnstile-container')) {
-    try {
-      if (turnstileId.value !== null) {
-        window.turnstile.remove(turnstileId.value);
-        turnstileId.value = null;
-      }
-      turnstileId.value = window.turnstile.render('#turnstile-container', {
-        sitekey: import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA',
-        callback: window.onTurnstileSuccess
-      });
-    } catch (e) {
-      console.warn('Turnstile render warning:', e);
-    }
-  }
-};
-
-const proceedToPassword = async () => {
+const proceedToPassword = () => {
   if (!email.value || !/\S+@\S+\.\S+/.test(email.value)) {
     emailError.value = 'Please enter a valid email address.';
     return;
@@ -301,8 +281,6 @@ const proceedToPassword = async () => {
   emailError.value = '';
   error.value = '';
   step.value = 'password';
-  await nextTick();
-  setTimeout(loadTurnstile, 80);
 };
 
 const backToEmail = () => {
@@ -341,91 +319,74 @@ const handleSuccessfulLogin = async (defaultRedirect = '/memories') => {
   router.push(redirectPath);
 };
 
-const loginWithProvider = (provider) => {
+const loginWithProvider = async (provider) => {
   localStorage.setItem('lastProvider', provider);
 
   if (route.query.cli_port) sessionStorage.setItem('cli_port', route.query.cli_port);
   if (route.query.redirect_uri) sessionStorage.setItem('cli_redirect_uri', route.query.redirect_uri);
   if (route.query.client) sessionStorage.setItem('cli_client', route.query.client);
 
-  const apiUrl = import.meta.env.VITE_API_URL || 'https://api.memwyre.tech/api/v1';
-  let url = `${apiUrl}/auth/oauth/${provider}/login`;
-
-  const queryParams = new URLSearchParams();
-  const activeCliPort = route.query.cli_port || sessionStorage.getItem('cli_port');
-  const activeRedirectUri = route.query.redirect_uri || sessionStorage.getItem('cli_redirect_uri');
-  const activeClient = route.query.client || sessionStorage.getItem('cli_client');
-
-  if (activeCliPort) queryParams.append('cli_port', activeCliPort);
-  if (activeRedirectUri) queryParams.append('redirect_uri', activeRedirectUri);
-  if (activeClient) queryParams.append('client', activeClient);
-
-  if (queryParams.toString()) {
-    url += `?${queryParams.toString()}`;
+  if (!signIn.value) {
+    error.value = 'Authentication service is still loading. Please try again.';
+    return;
   }
 
-  window.location.href = url;
+  const strategy = provider === 'google' ? 'oauth_google' : 'oauth_github';
+  try {
+    await signIn.value.authenticateWithRedirect({
+      strategy,
+      redirectUrl: `${window.location.origin}/sso-callback`,
+      redirectUrlComplete: '/memories',
+    });
+  } catch (err) {
+    error.value = err?.errors?.[0]?.longMessage || err?.message || 'Social sign-in failed.';
+  }
 };
 
 const handleLogin = async () => {
+  if (!signIn.value || !setActive.value) {
+    error.value = 'Authentication service is still loading. Please try again.';
+    return;
+  }
   loading.value = true;
   error.value = '';
   try {
-    await authStore.login(email.value, password.value, turnstileToken.value);
-    localStorage.setItem('lastProvider', 'email');
-    await handleSuccessfulLogin();
-  } catch (err) {
-    if (err.response && err.response.data && err.response.data.detail) {
-      error.value = err.response.data.detail;
-    } else if (err.message) {
-      error.value = err.message;
+    const attempt = await signIn.value.create({
+      identifier: email.value,
+      password: password.value,
+    });
+
+    if (attempt.status === 'complete') {
+      await setActive.value({ session: attempt.createdSessionId });
+      if (window.Clerk?.user) {
+        await authStore.syncWithClerk(window.Clerk.user, true);
+      }
+      localStorage.setItem('lastProvider', 'email');
+      await handleSuccessfulLogin();
     } else {
-      error.value = 'Invalid email or password. Please try again.';
+      error.value = 'Additional verification is required. Please check your email or try social login.';
     }
+  } catch (err) {
+    error.value =
+      err?.errors?.[0]?.longMessage ||
+      err?.errors?.[0]?.message ||
+      err?.message ||
+      'Invalid email or password. Please try again.';
     console.error('Login Error Details:', err);
-    if (window.turnstile && turnstileId.value !== null) {
-      window.turnstile.reset(turnstileId.value);
-      turnstileToken.value = '';
-    }
   } finally {
     loading.value = false;
   }
 };
 
-const handleGoogleOneTapResponse = async (response) => {
-  try {
-    const apiUrl = import.meta.env.VITE_API_URL || 'https://api.memwyre.tech/api/v1';
-    const res = await fetch(`${apiUrl}/auth/google-one-tap`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ credential: response.credential })
-    });
-
-    if (!res.ok) throw new Error('Google One Tap Failed');
-
-    const data = await res.json();
-    authStore.setTokens(data.access_token, data.refresh_token);
-    localStorage.setItem('lastProvider', 'google');
-    await handleSuccessfulLogin();
-  } catch (e) {
-    console.error('Google One Tap Error', e);
-  }
-};
-
 onMounted(async () => {
-  window.onTurnstileSuccess = (token) => {
-    turnstileToken.value = token;
-  };
-
   if (route.query.cli_port) sessionStorage.setItem('cli_port', route.query.cli_port);
   if (route.query.redirect_uri) sessionStorage.setItem('cli_redirect_uri', route.query.redirect_uri);
   if (route.query.client) sessionStorage.setItem('cli_client', route.query.client);
 
-  const token = localStorage.getItem('token');
   const cliPort = route.query.cli_port || sessionStorage.getItem('cli_port');
   const redirectUri = route.query.redirect_uri || sessionStorage.getItem('cli_redirect_uri');
 
-  if (token && (cliPort || redirectUri)) {
+  if (window.Clerk?.session && (cliPort || redirectUri)) {
     try {
       await authStore.fetchUser();
       await handleSuccessfulLogin();
@@ -435,17 +396,8 @@ onMounted(async () => {
     }
   }
 
-  const accessToken = route.query.access_token;
-  const refreshToken = route.query.refresh_token;
-
-  if (accessToken) {
-    authStore.setTokens(accessToken, refreshToken);
-    const query = { ...route.query };
-    delete query.access_token;
-    delete query.refresh_token;
-    router.replace({ query });
-    setTimeout(() => handleSuccessfulLogin(), 100);
-    return;
+  if (route.query.error) {
+    error.value = 'Authentication failed. Please try again.';
   }
 
   try {
@@ -456,37 +408,6 @@ onMounted(async () => {
       lastProvider.value = storedProvider;
     }
   } catch (e) {}
-
-  if (!document.getElementById('turnstile-script')) {
-    const script = document.createElement('script');
-    script.id = 'turnstile-script';
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
-      if (step.value === 'password') loadTurnstile();
-    };
-    document.head.appendChild(script);
-  }
-
-  if (window.google) {
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-    window.google.accounts.id.initialize({
-      client_id: clientId || '',
-      callback: handleGoogleOneTapResponse,
-      auto_select: true,
-      use_fedcm_for_prompt: true
-    });
-    window.google.accounts.id.prompt();
-  }
-});
-
-onUnmounted(() => {
-  if (window.turnstile && turnstileId.value !== null) {
-    try {
-      window.turnstile.remove(turnstileId.value);
-    } catch (e) {}
-  }
 });
 
 const continueAsUser = () => {

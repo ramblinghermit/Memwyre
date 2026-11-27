@@ -1,15 +1,17 @@
 from typing import AsyncGenerator
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import jwt, JWTError
+import jwt
+from jwt import PyJWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.db.session import AsyncSessionLocal
 from app.core.config import settings
+from app.core.clerk import verify_clerk_token, fetch_clerk_user, extract_clerk_profile
 from app.models.user import User
-from app.core import security
+from app.services.clerk_users import upsert_user_from_clerk
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/verify")
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as db:
@@ -27,8 +29,8 @@ async def get_current_authenticated_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    # Check for API Key (starts with bv_sk_)
-    if token.startswith("bv_sk_"):
+    # Check for API Key (starts with bv_sk_ or mw_sk_)
+    if token.startswith("bv_sk_") or token.startswith("mw_sk_"):
         import hashlib
         from app.models.api_key import ApiKey
         from datetime import datetime
@@ -48,25 +50,35 @@ async def get_current_authenticated_user(
         # Get user
         result_user = await db.execute(select(User).where(User.id == api_key_obj.user_id))
         user = result_user.scalars().first()
-        if not user:
+        if not user or not user.is_active:
             raise credentials_exception
         return user
 
     try:
-        payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
-        )
-        user_id: str = payload.get("sub")
-        if user_id is None:
+        payload = await verify_clerk_token(token)
+        clerk_id: str = payload.get("sub")
+        if not clerk_id:
             raise credentials_exception
-    except JWTError:
+    except PyJWTError:
         raise credentials_exception
-    
-    # Async query
-    result = await db.execute(select(User).where(User.id == int(user_id)))
+
+    result = await db.execute(select(User).where(User.clerk_id == clerk_id))
     user = result.scalars().first()
-    
+
     if user is None:
+        # JIT provision / lazy-link by verified email via Clerk Backend API
+        clerk_data = await fetch_clerk_user(clerk_id)
+        if clerk_data:
+            email, name, is_verified = extract_clerk_profile(clerk_data)
+            user = await upsert_user_from_clerk(
+                db=db,
+                clerk_id=clerk_id,
+                email=email,
+                name=name,
+                is_verified=is_verified,
+            )
+
+    if user is None or not user.is_active:
         raise credentials_exception
     return user
 

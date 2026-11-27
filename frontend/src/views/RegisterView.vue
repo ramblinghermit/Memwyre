@@ -184,13 +184,13 @@
                 </div>
               </div>
 
-              <!-- Turnstile captcha container -->
-              <div id="turnstile-container" class="flex justify-center my-2"></div>
+              <!-- Clerk bot protection mount -->
+              <div id="clerk-captcha"></div>
 
               <!-- Submit Button -->
               <button
                 type="submit"
-                :disabled="loading || !turnstileToken"
+                :disabled="loading"
                 class="w-full flex justify-center items-center py-2.5 px-4 rounded-lg text-sm font-medium text-white bg-[#1D9BF0] hover:bg-[#1A8CD8] shadow-sm disabled:opacity-50 transition-all duration-200 cursor-pointer"
               >
                 <LoadingLogo v-if="loading" size="sm" class="mr-2 h-4 w-4" />
@@ -311,14 +311,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, onUnmounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
+import { useSignUp } from '@clerk/vue';
 import { useAuthStore } from '../stores/auth';
 import { useToast } from 'vue-toastification';
 import LoadingLogo from '@/components/common/LoadingLogo.vue';
 import heroBg from '@/assets/hero-bg-v4.jpg';
 
 const router = useRouter();
+const { signUp, setActive } = useSignUp();
 const authStore = useAuthStore();
 const toast = useToast();
 
@@ -331,8 +333,6 @@ const showPassword = ref(false);
 const emailError = ref('');
 const loading = ref(false);
 const error = ref('');
-const turnstileToken = ref('');
-const turnstileId = ref(null);
 
 // ─── Step 2: OTP state ───
 const showOtp = ref(false);
@@ -346,10 +346,9 @@ const resendCooldown = ref(0);
 let _resendTimer = null;
 
 const otpValue = computed(() => otpDigits.value.join(''));
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
 // ─── Step Transitions ───
-const proceedToDetails = async () => {
+const proceedToDetails = () => {
   if (!email.value || !/\S+@\S+\.\S+/.test(email.value)) {
     emailError.value = 'Please enter a valid email address.';
     return;
@@ -357,8 +356,6 @@ const proceedToDetails = async () => {
   emailError.value = '';
   error.value = '';
   step.value = 'details';
-  await nextTick();
-  setTimeout(loadTurnstile, 80);
 };
 
 const backToEmail = () => {
@@ -394,93 +391,70 @@ const onOtpPaste = (event) => {
 };
 
 // ─── Provider Login ───
-const loginWithProvider = (provider) => {
+const loginWithProvider = async (provider) => {
   localStorage.setItem('lastProvider', provider);
-  window.location.href = `${apiUrl}/auth/oauth/${provider}/login`;
-};
-
-// ─── Turnstile ───
-const loadTurnstile = () => {
-  if (typeof window !== 'undefined' && window.turnstile && document.getElementById('turnstile-container')) {
-    try {
-      if (turnstileId.value !== null) {
-        window.turnstile.remove(turnstileId.value);
-        turnstileId.value = null;
-      }
-      turnstileId.value = window.turnstile.render('#turnstile-container', {
-        sitekey: import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA',
-        callback: window.onTurnstileSuccess
-      });
-    } catch (e) {
-      console.warn('Turnstile render warning:', e);
-    }
+  if (!signUp.value) {
+    error.value = 'Authentication service is still loading. Please try again.';
+    return;
+  }
+  const strategy = provider === 'google' ? 'oauth_google' : 'oauth_github';
+  try {
+    await signUp.value.authenticateWithRedirect({
+      strategy,
+      redirectUrl: `${window.location.origin}/sso-callback`,
+      redirectUrlComplete: '/memories',
+    });
+  } catch (err) {
+    error.value = err?.errors?.[0]?.longMessage || err?.message || 'Social sign-up failed.';
   }
 };
-
-onMounted(() => {
-  window.onTurnstileSuccess = (token) => {
-    turnstileToken.value = token;
-  };
-
-  if (!document.getElementById('turnstile-script')) {
-    const script = document.createElement('script');
-    script.id = 'turnstile-script';
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
-      if (step.value === 'details') loadTurnstile();
-    };
-    document.head.appendChild(script);
-  }
-});
 
 onUnmounted(() => {
-  if (window.turnstile && turnstileId.value !== null) {
-    try {
-      window.turnstile.remove(turnstileId.value);
-    } catch (e) {}
-  }
   clearInterval(_resendTimer);
 });
 
 // ─── Step 1: Registration ───
 const handleRegister = async () => {
+  if (!signUp.value || !setActive.value) {
+    error.value = 'Authentication service is still loading. Please try again.';
+    return;
+  }
   loading.value = true;
   error.value = '';
   try {
-    const res = await fetch(`${apiUrl}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: email.value,
-        password: password.value,
-        name: name.value,
-        turnstile_token: turnstileToken.value
-      })
+    const parts = (name.value || '').trim().split(/\s+/).filter(Boolean);
+    const firstName = parts[0] || undefined;
+    const lastName = parts.slice(1).join(' ') || undefined;
+
+    const result = await signUp.value.create({
+      emailAddress: email.value,
+      password: password.value,
+      firstName,
+      lastName,
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Registration failed.');
 
-    registeredEmail.value = data.email;
-
-    if (data.is_verified) {
-      toast.success('Account created! Please log in.');
-      router.push('/login');
+    if (result.status === 'complete') {
+      await setActive.value({ session: result.createdSessionId });
+      if (window.Clerk?.user) {
+        await authStore.syncWithClerk(window.Clerk.user, true);
+      }
+      toast.success('Account created! Welcome to Memwyre 🎉');
+      router.push('/memories');
       return;
     }
 
-    // Show OTP screen
+    await signUp.value.prepareEmailAddressVerification({ strategy: 'email_code' });
+    registeredEmail.value = email.value;
     showOtp.value = true;
     startResendCooldown();
     await nextTick();
     otpRefs.value[0]?.focus();
   } catch (err) {
-    error.value = err.message || 'Registration failed. Please try again.';
-    if (window.turnstile && turnstileId.value !== null) {
-      window.turnstile.reset(turnstileId.value);
-      turnstileToken.value = '';
-    }
+    error.value =
+      err?.errors?.[0]?.longMessage ||
+      err?.errors?.[0]?.message ||
+      err?.message ||
+      'Registration failed. Please try again.';
   } finally {
     loading.value = false;
   }
@@ -488,25 +462,32 @@ const handleRegister = async () => {
 
 // ─── Step 2: OTP Verification ───
 const handleVerifyOtp = async () => {
-  if (otpValue.value.length < 6) return;
+  if (otpValue.value.length < 6 || !signUp.value || !setActive.value) return;
   otpLoading.value = true;
   otpError.value = '';
   try {
-    const res = await fetch(`${apiUrl}/auth/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: registeredEmail.value, otp: otpValue.value })
+    const result = await signUp.value.attemptEmailAddressVerification({
+      code: otpValue.value,
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Verification failed.');
 
-    authStore.setTokens(data.access_token, data.refresh_token);
-    try { await authStore.fetchUser(); } catch (e) {}
+    if (result.status !== 'complete') {
+      throw new Error('Verification incomplete. Please try again.');
+    }
+
+    await setActive.value({ session: result.createdSessionId });
+    if (window.Clerk?.user) {
+      await authStore.syncWithClerk(window.Clerk.user, true);
+    }
+    localStorage.setItem('lastProvider', 'email');
 
     toast.success('Email verified! Welcome to Memwyre 🎉');
     router.push('/memories');
   } catch (err) {
-    otpError.value = err.message || 'Verification failed. Please try again.';
+    otpError.value =
+      err?.errors?.[0]?.longMessage ||
+      err?.errors?.[0]?.message ||
+      err?.message ||
+      'Verification failed. Please try again.';
     otpDigits.value = ['', '', '', '', '', ''];
     await nextTick();
     otpRefs.value[0]?.focus();
@@ -517,6 +498,7 @@ const handleVerifyOtp = async () => {
 
 // ─── Resend OTP ───
 const startResendCooldown = () => {
+  clearInterval(_resendTimer);
   resendCooldown.value = 30;
   _resendTimer = setInterval(() => {
     resendCooldown.value -= 1;
@@ -528,21 +510,19 @@ const startResendCooldown = () => {
 };
 
 const handleResendOtp = async () => {
-  if (resendCooldown.value > 0 || resendLoading.value) return;
+  if (resendCooldown.value > 0 || resendLoading.value || !signUp.value) return;
   resendLoading.value = true;
   otpError.value = '';
   try {
-    const res = await fetch(`${apiUrl}/auth/resend-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: registeredEmail.value })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Failed to resend code.');
+    await signUp.value.prepareEmailAddressVerification({ strategy: 'email_code' });
     toast.success('A new code was sent to your email.');
     startResendCooldown();
   } catch (err) {
-    otpError.value = err.message || 'Failed to resend code.';
+    otpError.value =
+      err?.errors?.[0]?.longMessage ||
+      err?.errors?.[0]?.message ||
+      err?.message ||
+      'Failed to resend code.';
   } finally {
     resendLoading.value = false;
   }

@@ -10,6 +10,7 @@
     "video:intro": "node scripts/render-intro-video.mjs"
   },
   "dependencies": {
+    "@clerk/vue": "^2.5.29",
     "@guolao/vue-monaco-editor": "^1.6.0",
     "@heroicons/vue": "^2.2.0",
     "@lobehub/icons": "^5.10.0",

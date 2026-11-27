@@ -161,6 +161,24 @@ function syncSeoHead(to) {
     upsertJsonLd(seo.jsonLd);
 }
 
+async function waitForClerkLoaded(timeoutMs = 4000) {
+    if (typeof window === 'undefined' || !import.meta.env.VITE_CLERK_PUBLISHABLE_KEY) return;
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        if (window.Clerk?.loaded) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+}
+
+async function getSyncedAuthStore() {
+    await waitForClerkLoaded();
+    const authStore = useAuthStore();
+    if (typeof window !== 'undefined' && window.Clerk?.loaded) {
+        authStore.isAuthenticated = Boolean(window.Clerk.session);
+    }
+    return authStore;
+}
+
 export function createAppRouter({ ssr = false } = {}) {
     const history = ssr
         ? createMemoryHistory(import.meta.env.BASE_URL)
@@ -572,10 +590,14 @@ export function createAppRouter({ ssr = false } = {}) {
                 meta: { title: 'Sign up' }
             },
             {
+                path: '/sso-callback',
+                name: 'sso-callback',
+                component: () => import('../views/SsoCallbackView.vue'),
+                meta: { title: 'Signing in' }
+            },
+            {
                 path: '/verify-email',
-                name: 'verify-email',
-                component: () => import('../views/VerifyEmailView.vue'),
-                meta: { title: 'Verify Email' }
+                redirect: '/login'
             },
             {
                 path: '/forgot-password',
@@ -585,9 +607,7 @@ export function createAppRouter({ ssr = false } = {}) {
             },
             {
                 path: '/reset-password',
-                name: 'reset-password',
-                component: () => import('../views/ResetPasswordView.vue'),
-                meta: { title: 'Reset Password' }
+                redirect: '/forgot-password'
             },
             {
                 path: '/redeem',
@@ -654,11 +674,11 @@ export function createAppRouter({ ssr = false } = {}) {
             {
                 path: '/:pathMatch(.*)*',
                 name: 'not-found',
-                beforeEnter(to, from, next) {
+                async beforeEnter(to, from, next) {
                     if (typeof window !== 'undefined') {
                         const hostname = window.location.hostname;
                         if (hostname === 'app.memwyre.tech') {
-                            const authStore = useAuthStore();
+                            const authStore = await getSyncedAuthStore();
                             next(authStore.isAuthenticated ? '/memories' : '/login');
                             return;
                         }
@@ -669,7 +689,7 @@ export function createAppRouter({ ssr = false } = {}) {
         ]
     });
 
-    router.beforeEach((to, from, next) => {
+    router.beforeEach(async (to, from, next) => {
         if (typeof window !== 'undefined') {
             const hostname = window.location.hostname;
             const APP_HOST = 'app.memwyre.tech';
@@ -716,7 +736,7 @@ export function createAppRouter({ ssr = false } = {}) {
             // 2. On app domain (app.memwyre.tech)
             if (hostname === APP_HOST) {
                 if (to.path === '/' || to.path === '') {
-                    const authStore = useAuthStore();
+                    const authStore = await getSyncedAuthStore();
                     if (authStore.isAuthenticated) {
                         next('/memories');
                     } else {
@@ -731,7 +751,16 @@ export function createAppRouter({ ssr = false } = {}) {
             }
         }
 
-        const authStore = useAuthStore();
+        const authStore = await getSyncedAuthStore();
+
+        // If already signed in and visiting /login or /signup (base path), redirect to target or /memories
+        if (authStore.isAuthenticated && (to.name === 'login' || to.name === 'register')) {
+            const redirectTarget = typeof to.query?.redirect === 'string' && to.query.redirect.startsWith('/')
+                ? to.query.redirect
+                : '/memories';
+            next(redirectTarget);
+            return;
+        }
 
         // If accessing a protected route and not authenticated, redirect to login
         if (to.meta.requiresAuth && !authStore.isAuthenticated) {

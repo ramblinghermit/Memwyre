@@ -148,6 +148,18 @@ class Settings(BaseSettings):
     MAX_CHARS_PER_DOC_FREE: int = 50000
     MAX_CHARS_PER_DOC_PRO: int = 500000
 
+    # Clerk Authentication
+    CLERK_SECRET_KEY: Optional[str] = None
+    CLERK_PUBLISHABLE_KEY: Optional[str] = None
+    CLERK_JWKS_URL: Optional[str] = None
+    CLERK_ISSUER: Optional[str] = None
+    CLERK_WEBHOOK_SIGNING_SECRET: Optional[str] = None
+    CLERK_AUTHORIZED_PARTIES: str = ""
+
+    @property
+    def clerk_authorized_party_list(self) -> List[str]:
+        return [p.strip() for p in self.CLERK_AUTHORIZED_PARTIES.split(",") if p.strip()]
+
     model_config = SettingsConfigDict(
         env_file=os.path.join(BASE_DIR, ".env"),
         extra="ignore"

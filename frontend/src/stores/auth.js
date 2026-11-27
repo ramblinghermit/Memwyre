@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia';
 import api from '../services/api';
-import { jwtDecode } from "jwt-decode";
 import {
     migrateOnboardingLegacyState,
     readScopedBoolean,
@@ -11,8 +10,8 @@ function getStorage() {
     if (typeof localStorage !== 'undefined') return localStorage;
     return {
         getItem: () => null,
-        setItem: () => { },
-        removeItem: () => { },
+        setItem: () => {},
+        removeItem: () => {},
     };
 }
 
@@ -28,23 +27,19 @@ function broadcastToExtension(type, token, refreshToken, user) {
         payload.refreshToken = refreshToken;
         payload.user = user ? JSON.parse(JSON.stringify(user)) : null;
     }
-    // Retry with delays to handle race condition where content script hasn't loaded yet
-    [0, 500, 1500].forEach(delay => {
+    [0, 500, 1500].forEach((delay) => {
         setTimeout(() => window.postMessage(payload, '*'), delay);
     });
 }
 
-// Global: when auth_relay.js loads late, it announces RELAY_READY.
-// We respond by re-broadcasting the current auth state.
 let _relayListenerAttached = false;
 function attachRelayListener(store) {
-    if (typeof window === 'undefined') return;
-    if (_relayListenerAttached) return;
+    if (typeof window === 'undefined' || _relayListenerAttached) return;
     _relayListenerAttached = true;
     window.addEventListener('message', (event) => {
         if (event.source !== window) return;
-        if (event.data?.type === 'MEMWYRE_RELAY_READY' && store.token) {
-            broadcastToExtension('MEMWYRE_AUTH_SUCCESS', store.token, store.refreshToken, store.user);
+        if (event.data?.type === 'MEMWYRE_RELAY_READY' && store.extensionToken) {
+            broadcastToExtension('MEMWYRE_AUTH_SUCCESS', store.extensionToken, null, store.user);
         }
     });
 }
@@ -52,191 +47,156 @@ function attachRelayListener(store) {
 export const useAuthStore = defineStore('auth', {
     state: () => {
         const storage = getStorage();
-        const token = storage.getItem('token');
-        const refreshToken = storage.getItem('refreshToken');
-        let hasCompletedOnboarding = false;
         let user = null;
+        let hasCompletedOnboarding = false;
 
-        const decodeUser = (t) => {
+        const lastKnown = storage.getItem('lastKnownUser');
+        if (lastKnown) {
             try {
-                const decoded = jwtDecode(t);
-                return {
-                    id: decoded.sub,
-                    email: decoded.email || decoded.sub,
-                    name: decoded.name || (decoded.email || decoded.sub || '').split('@')[0],
-                    is_verified: decoded.is_verified || false
-                };
-            } catch (e) {
-                return null;
-            }
-        };
-
-        if (token) {
-            user = decodeUser(token);
-            if (!user) storage.removeItem('token');
-            if (user?.id) {
-                migrateOnboardingLegacyState(storage, user.id);
-                // Check backend state first if we had a lastKnownUser (cached)
-                const lastKnown = storage.getItem('lastKnownUser');
-                if (lastKnown) {
-                    try {
-                        const parsed = JSON.parse(lastKnown);
-                        if (parsed.onboarding_completed) hasCompletedOnboarding = true;
-                    } catch(e) {}
-                }
-                if (!hasCompletedOnboarding) {
+                user = JSON.parse(lastKnown);
+                if (user?.onboarding_completed) {
+                    hasCompletedOnboarding = true;
+                } else if (user?.id) {
                     hasCompletedOnboarding = readScopedBoolean(storage, user.id, 'completed', false);
                 }
-            }
+            } catch (_) {}
         }
+
+        const clerkSignedIn = typeof window !== 'undefined' && !!window.Clerk?.session;
 
         return {
             user,
-            token: token || null,
-            refreshToken: refreshToken || null,
-            isAuthenticated: !!token,
+            token: null,
+            extensionToken: storage.getItem('extensionToken') || null,
+            refreshToken: null,
+            isAuthenticated: clerkSignedIn,
             hasCompletedOnboarding,
         };
     },
     actions: {
-        async login(email, password, turnstileToken) {
-            try {
-                const params = new URLSearchParams({ username: email, password });
-                if (turnstileToken) {
-                    params.append('turnstile_token', turnstileToken);
-                }
-                const response = await api.post('/auth/login', params,
-                    { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
-                );
-
-                this.setTokens(response.data.access_token, response.data.refresh_token);
-                try {
-                    await this.fetchUser();
-                } catch (e) {
-                    // Fallback to token claims if profile sync fails.
-                }
-                return true;
-            } catch (error) {
-                console.error('Login failed:', error);
-                throw error;
-            }
-        },
-
-        setTokens(accessToken, refreshToken) {
+        async syncWithClerk(clerkUser, isSignedIn) {
             const storage = getStorage();
-            this.token = accessToken;
-            this.refreshToken = refreshToken; // May be undefined if not provided
+            if (!isSignedIn || !clerkUser) {
+                this.user = null;
+                this.token = null;
+                this.isAuthenticated = false;
+                this.hasCompletedOnboarding = false;
+                storage.removeItem('lastKnownUser');
+                storage.removeItem('extensionToken');
+                broadcastToExtension('MEMWYRE_AUTH_LOGOUT');
+                return null;
+            }
+
             this.isAuthenticated = true;
+            const primaryEmail = clerkUser.primaryEmailAddress?.emailAddress || '';
+            const fullName =
+                clerkUser.fullName ||
+                [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ') ||
+                primaryEmail.split('@')[0];
+            const isVerified = clerkUser.primaryEmailAddress?.verification?.status === 'verified';
 
-            storage.setItem('token', accessToken);
-            if (refreshToken) {
-                storage.setItem('refreshToken', refreshToken);
-            }
-
-            // buffer decode
-            try {
-                const decoded = jwtDecode(accessToken);
+            if (!this.user) {
                 this.user = {
-                    id: decoded.sub,
-                    email: decoded.email || decoded.sub,
-                    name: decoded.name || (decoded.email || decoded.sub || '').split('@')[0],
-                    is_verified: decoded.is_verified || false,
-                    settings: {}
+                    id: null,
+                    email: primaryEmail,
+                    name: fullName,
+                    is_verified: isVerified,
+                    onboarding_completed: false,
+                    settings: {},
                 };
-                storage.setItem('lastKnownUser', JSON.stringify(this.user));
-                migrateOnboardingLegacyState(storage, this.user.id);
-                this.hasCompletedOnboarding = readScopedBoolean(storage, this.user.id, 'completed', false);
-            } catch (e) { console.error("Token decode failed", e); }
-
-            // Broadcast to extension
-            broadcastToExtension('MEMWYRE_AUTH_SUCCESS', accessToken, refreshToken, this.user);
-            attachRelayListener(this);
-        },
-
-        async refresh() {
-            if (!this.refreshToken) throw new Error("No refresh token");
-            try {
-                // Bypass interceptor to avoid infinite loop -> Create new instance or use fetch?
-                // Actually if we use same api instance, we must flag this request to skip interceptor logic or handle it carefully.
-                // Simpler: Use fetch or a naked axios call for refresh to avoid circular dependency in interceptors.
-                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-                const response = await fetch(`${apiUrl}/auth/refresh`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ refresh_token: this.refreshToken })
-                });
-
-                if (!response.ok) throw new Error("Refresh failed");
-                const data = await response.json();
-
-                this.setTokens(data.access_token, data.refresh_token || this.refreshToken);
-                try {
-                    await this.fetchUser();
-                } catch (e) {
-                    // Fallback to token claims if profile sync fails.
-                }
-                return data.access_token;
-            } catch (e) {
-                this.logout();
-                throw e;
             }
+
+            try {
+                await this.fetchUser();
+                await this.ensureExtensionToken();
+            } catch (e) {
+                console.warn('Failed to sync Clerk user with Memwyre backend:', e);
+            }
+            return this.user;
         },
 
         async fetchUser() {
             const storage = getStorage();
-            if (!this.token) return null;
+            const clerkSignedIn = typeof window !== 'undefined' && !!window.Clerk?.session;
+            if (!clerkSignedIn && !storage.getItem('token')) return null;
+
             const response = await api.get('/auth/verify');
             const userData = response.data || {};
+            this.isAuthenticated = true;
             this.user = {
                 id: userData.id ?? this.user?.id ?? null,
                 email: userData.email ?? this.user?.email ?? '',
                 name: userData.name ?? this.user?.name ?? '',
                 is_verified: !!userData.is_verified,
                 onboarding_completed: !!userData.onboarding_completed,
-                settings: userData.settings ?? {}
+                settings: userData.settings ?? {},
             };
             storage.setItem('lastKnownUser', JSON.stringify(this.user));
-            migrateOnboardingLegacyState(storage, this.user.id);
-            this.hasCompletedOnboarding = this.user.onboarding_completed || readScopedBoolean(storage, this.user.id, 'completed', false);
+            if (this.user.id) {
+                migrateOnboardingLegacyState(storage, this.user.id);
+                this.hasCompletedOnboarding =
+                    this.user.onboarding_completed ||
+                    readScopedBoolean(storage, this.user.id, 'completed', false);
+            }
             return this.user;
         },
 
-        async register(email, password, name, turnstileToken) {
-            try {
-                await api.post('/auth/register', { email, password, name, turnstile_token: turnstileToken });
-                return true;
-            } catch (error) {
-                console.error('Registration failed:', error);
-                throw error;
+        async ensureExtensionToken() {
+            const storage = getStorage();
+            if (!this.isAuthenticated || !this.user?.is_verified) return;
+            if (!this.extensionToken) {
+                try {
+                    const res = await api.post('/auth/extension-token');
+                    if (res.data?.access_token) {
+                        this.extensionToken = res.data.access_token;
+                        storage.setItem('extensionToken', this.extensionToken);
+                    }
+                } catch (err) {
+                    console.warn('Could not issue extension token:', err);
+                    return;
+                }
             }
+            broadcastToExtension('MEMWYRE_AUTH_SUCCESS', this.extensionToken, null, this.user);
+            attachRelayListener(this);
         },
-        logout() {
+
+        async logout() {
             const storage = getStorage();
             this.user = null;
             this.token = null;
+            this.extensionToken = null;
             this.refreshToken = null;
             this.isAuthenticated = false;
             this.hasCompletedOnboarding = false;
             storage.removeItem('token');
             storage.removeItem('refreshToken');
+            storage.removeItem('lastKnownUser');
+            storage.removeItem('extensionToken');
 
-            // Notify extension to clear its tokens too
             broadcastToExtension('MEMWYRE_AUTH_LOGOUT');
+
+            if (typeof window !== 'undefined' && window.Clerk?.signOut) {
+                try {
+                    await window.Clerk.signOut();
+                } catch (err) {
+                    console.warn('Clerk signOut error:', err);
+                }
+            }
         },
+
         async completeOnboarding() {
             const storage = getStorage();
             this.hasCompletedOnboarding = true;
             if (this.user?.id) {
                 writeScopedBoolean(storage, this.user.id, 'completed', true);
-                // Persist to backend
                 try {
-                    await api.patch('/settings', { onboarding_completed: true });
+                    await api.patch('/user/settings', { onboarding_completed: true });
                     this.user.onboarding_completed = true;
                     storage.setItem('lastKnownUser', JSON.stringify(this.user));
                 } catch (error) {
                     console.error('Failed to sync onboarding completion to backend', error);
                 }
             }
-        }
+        },
     },
 });
