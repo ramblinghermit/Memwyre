@@ -115,6 +115,22 @@ export const useAuthStore = defineStore('auth', {
             return this.user;
         },
 
+        async getToken() {
+            const storage = getStorage();
+            if (typeof window !== 'undefined' && window.Clerk?.loaded && window.Clerk?.session) {
+                try {
+                    const freshToken = await window.Clerk.session.getToken();
+                    if (freshToken) {
+                        this.token = freshToken;
+                        return freshToken;
+                    }
+                } catch (err) {
+                    console.warn('Failed to fetch Clerk token:', err);
+                }
+            }
+            return this.token || storage.getItem('token') || null;
+        },
+
         async fetchUser() {
             const storage = getStorage();
             const clerkSignedIn = typeof window !== 'undefined' && !!window.Clerk?.session;

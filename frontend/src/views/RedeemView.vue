@@ -65,11 +65,12 @@ onMounted(async () => {
   
   // Attempt to redeem
   try {
+    const authToken = await authStore.getToken();
     const res = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/bypass/redeem`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authStore.token}`
+        'Authorization': `Bearer ${authToken}`
       },
       body: JSON.stringify({ token })
     });

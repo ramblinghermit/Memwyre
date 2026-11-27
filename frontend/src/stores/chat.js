@@ -136,9 +136,10 @@ export const useChatStore = defineStore('chat', () => {
 
     async function getAuthHeaders() {
         const authStore = useAuthStore();
+        const token = await authStore.getToken();
         return {
             headers: {
-                Authorization: `Bearer ${authStore.token}`
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
             }
         };
     }

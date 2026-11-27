@@ -62,11 +62,12 @@ const generateInvite = async () => {
   loadingInvite.value = true;
   copied.value = false;
   try {
+    const token = await authStore.getToken();
     const res = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/admin/bypass/invite`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authStore.token}`
+        'Authorization': `Bearer ${token}`
       },
       body: JSON.stringify({ target_email: targetEmail.value || null })
     });
@@ -100,11 +101,12 @@ const applyDirect = async () => {
   directError.value = false;
   
   try {
+    const token = await authStore.getToken();
     const res = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/admin/bypass/apply`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authStore.token}`
+        'Authorization': `Bearer ${token}`
       },
       body: JSON.stringify({ email: directEmail.value })
     });

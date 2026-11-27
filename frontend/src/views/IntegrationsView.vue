@@ -1222,14 +1222,15 @@ const loadConnectionsStatus = async () => {
   }
 };
 
-const handleNotionConnect = () => {
+const handleNotionConnect = async () => {
   const width = 600;
   const height = 700;
   const left = window.screen.width / 2 - width / 2;
   const top = window.screen.height / 2 - height / 2;
   
+  const token = await authStore.getToken();
   const baseUrl = api.defaults.baseURL || 'http://localhost:8000/api/v1';
-  const authUrl = `${baseUrl}/connectors/notion/auth?token=${authStore.token}`;
+  const authUrl = `${baseUrl}/connectors/notion/auth?token=${token}`;
   
   const popup = window.open(
     authUrl,
