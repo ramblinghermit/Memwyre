@@ -1,5 +1,7 @@
 from typing import Any, List, Dict, Optional
+import json
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import delete
@@ -115,6 +117,95 @@ async def get_sessions(
     stmt = stmt.order_by(ChatSession.updated_at.desc()).offset(skip).limit(limit)
     result = await db.execute(stmt)
     return result.scalars().all()
+
+
+async def _verify_session_and_quota(
+    session_id: int,
+    db: AsyncSession,
+    current_user: User,
+) -> ChatSession:
+    result = await db.execute(
+        select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == current_user.id)
+    )
+    session = result.scalars().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    is_admin = bool(current_user.email and current_user.email.lower() in settings.admin_email_list)
+    if not settings.DEV_MODE and not is_admin:
+        from sqlalchemy import func
+        from app.models.subscription import Subscription
+
+        sub_result = await db.execute(select(Subscription).where(Subscription.user_id == current_user.id))
+        sub = sub_result.scalars().first()
+        is_pro = (sub and sub.status == "active") or is_admin
+
+        if not is_pro:
+            count_result = await db.execute(
+                select(func.count(ChatMessage.id))
+                .join(ChatSession)
+                .where(ChatSession.user_id == current_user.id, ChatMessage.role == "user")
+            )
+            msg_count = count_result.scalar() or 0
+            if msg_count >= settings.FREE_CHAT_LIMIT:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Free tier limit reached. Please upgrade to Pro inside the Billing page to continue.",
+                    headers={"X-Requires-Subscription": "true"},
+                )
+    return session
+
+
+@router.post("/sessions/{session_id}/message/stream")
+async def stream_message(
+    session_id: int,
+    message_in: ChatMessageCreate,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_user),
+):
+    """Stream agent progress, token deltas, and final saved message over SSE."""
+    session = await _verify_session_and_quota(session_id, db, current_user)
+    effective_temperature = min(max(float(message_in.temperature), 0.0), 1.0)
+    effective_max_tokens = int(min(max(int(message_in.max_tokens), 128), 8192))
+    project_id = getattr(session, "project_id", None)
+    was_default_title = session.title == "New Chat"
+
+    async def event_generator():
+        final_content = ""
+        yield f"data: {json.dumps({'type': 'progress', 'step': 'request_received', 'status': 'completed', 'meta': {}})}\n\n"
+        async for evt in agent_service.stream_message(
+            session_id=session_id,
+            user_id=current_user.id,
+            message=message_in.content,
+            model=message_in.model,
+            temperature=effective_temperature,
+            max_tokens=effective_max_tokens,
+            project_id=project_id,
+        ):
+            if evt.get("type") == "done":
+                final_content = evt.get("content", "")
+            yield f"data: {json.dumps(evt)}\n\n"
+
+        async with AsyncSessionLocal() as sess_db:
+            res = await sess_db.execute(select(ChatSession).where(ChatSession.id == session_id))
+            sess_obj = res.scalars().first()
+            if sess_obj:
+                sess_obj.updated_at = datetime.utcnow()
+                await sess_db.commit()
+
+        if was_default_title and final_content:
+            await update_chat_title_task(session_id, f"User: {message_in.content}\nAI: {final_content}")
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/sessions/{session_id}/message", response_model=ChatMessageResponse)

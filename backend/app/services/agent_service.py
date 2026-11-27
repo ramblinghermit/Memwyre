@@ -51,14 +51,15 @@ class SQLChatMessageHistory(BaseChatMessageHistory):
         # OR implementation aget_messages.
         raise NotImplementedError("Use aget_messages for async")
 
-    async def aget_messages(self) -> List[BaseMessage]:
+    async def aget_messages(self, limit: int = 20) -> List[BaseMessage]:
         async with AsyncSessionLocal() as db:
             result = await db.execute(
                 select(ChatMessage)
                 .where(ChatMessage.session_id == int(self.session_id))
-                .order_by(ChatMessage.created_at.asc())
+                .order_by(ChatMessage.created_at.desc())
+                .limit(limit)
             )
-            rows = result.scalars().all()
+            rows = list(reversed(result.scalars().all()))
             
             messages = []
             for row in rows:
@@ -641,6 +642,211 @@ ADDITIONAL AGENT INSTRUCTIONS:
                 "message_id": 0,
                 "turn_status": "failed",
                 "error": str(e)
+            }
+
+    def _build_sources(self, results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        sources: List[Dict[str, Any]] = []
+        if not results:
+            return sources
+
+        from app.schemas.document import Chunk as ChunkSchema
+
+        for res in results:
+            meta = res["metadata"]
+            if meta.get("type") == "fact":
+                continue
+
+            doc_id = "unknown"
+            if meta.get("memory_id"):
+                doc_id = meta.get("memory_id")
+            elif meta.get("document_id"):
+                doc_id = meta.get("document_id")
+
+            title = meta.get("title", "Untitled")
+            chunk_data = None
+            if res.get("chunk"):
+                try:
+                    chunk_data = ChunkSchema.model_validate(res["chunk"]).model_dump()
+                except Exception:
+                    pass
+
+            source_obj = {
+                "title": title,
+                "id": str(doc_id),
+                "content": res["text"],
+                "metadata": meta,
+                "chunk": chunk_data,
+            }
+
+            if any(
+                (doc_id != "unknown" and s.get("id") == str(doc_id)) or s.get("title") == title
+                for s in sources
+            ):
+                continue
+            sources.append(source_obj)
+        return sources
+
+    async def stream_message(
+        self,
+        session_id: int,
+        user_id: int,
+        message: str,
+        model: str = "gpt-3.5-turbo",
+        temperature: float = 0.7,
+        max_tokens: int = 2800,
+        project_id: Optional[int] = None,
+    ):
+        """Async generator yielding SSE events (progress, token, done/error) while keeping LangGraph."""
+        temperature = min(max(float(temperature), 0.0), 1.0)
+        max_tokens = int(min(max(int(max_tokens), 128), 8192))
+
+        chat_history = SQLChatMessageHistory(session_id=str(session_id), user_id=user_id)
+        if project_id is None:
+            async with AsyncSessionLocal() as db:
+                result_sess = await db.execute(select(ChatSession).where(ChatSession.id == session_id))
+                session_obj = result_sess.scalars().first()
+                if session_obj:
+                    project_id = getattr(session_obj, "project_id", None)
+
+        from app.services.llm_service_v2 import llm_service_v2
+
+        try:
+            provider = getattr(settings, "DEFAULT_LLM_PROVIDER", "openai").lower()
+            model_lower = (model or "").lower()
+            if provider == "bedrock" or "kimi" in model_lower or "bedrock" in model_lower:
+                llm = llm_service_v2._get_bedrock_llm(temperature=temperature)
+            elif "gemini" in model_lower:
+                if not settings.GEMINI_API_KEY:
+                    raise ValueError("Google API Key not configured.")
+                llm = ChatGoogleGenerativeAI(
+                    google_api_key=settings.GEMINI_API_KEY,
+                    model=model,
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                )
+            elif "gpt" in model_lower:
+                if not settings.OPENAI_API_KEY:
+                    raise ValueError("OpenAI API Key not configured.")
+                llm = ChatOpenAI(
+                    api_key=settings.OPENAI_API_KEY,
+                    model=model,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            else:
+                llm = llm_service_v2._get_default_llm(temperature=temperature)
+        except Exception as e:
+            yield {"type": "progress", "step": "llm_generation_completed", "status": "failed", "meta": {"error": str(e)}}
+            yield {"type": "done", "id": 0, "content": f"Configuration Error: {e}", "sources": [], "turn_status": "failed"}
+            return
+
+        class SearchMemoryInput(BaseModel):
+            query: str = Field(description="The query to search for in the brain vault.")
+
+        async def search_memory_wrapper(query: str):
+            async with AsyncSessionLocal() as db:
+                res_list = await retrieval_service.search_memories(
+                    query=query, user_id=user_id, db=db, top_k=5, project_id=project_id
+                )
+            if not res_list:
+                return "No relevant memories found."
+            return self._build_memwyre_context(res_list)
+
+        search_tool = StructuredTool.from_function(
+            func=search_memory_wrapper,
+            name="search_memory",
+            description="Search for relevant memories, notes, and documents in the Brain Vault.",
+            args_schema=SearchMemoryInput,
+            coroutine=search_memory_wrapper,
+        )
+        app = create_react_agent(llm, [search_tool])
+
+        await chat_history.add_message(HumanMessage(content=message))
+        history_messages = await chat_history.aget_messages(limit=20)
+
+        context_str = ""
+        results: List[Dict[str, Any]] = []
+        yield {"type": "progress", "step": "memory_search_started", "status": "started", "meta": {}}
+        try:
+            async with AsyncSessionLocal() as db:
+                results = await retrieval_service.search_memories(
+                    query=message, user_id=user_id, db=db, top_k=3, project_id=project_id
+                )
+                if results:
+                    context_str = self._build_memwyre_context(results)
+            yield {"type": "progress", "step": "memory_search_completed", "status": "completed", "meta": {"result_count": len(results)}}
+        except Exception as e:
+            logger.error(f"Context pre-fetch failed: {e}")
+            yield {"type": "progress", "step": "memory_search_completed", "status": "failed", "meta": {"error": str(e)}}
+
+        question_date_str = datetime.now().strftime("%Y-%m-%d")
+        instruction = (
+            f"You are a helpful AI memory assistant. Based on the retrieved context below, answer the user's question clearly.\n\n"
+            f"Current Date: {question_date_str}\n\n"
+            f"Retrieved Context:\n{context_str or 'No relevant memories found in the initial search.'}\n\n"
+            f"If context is insufficient, you can call 'search_memory', otherwise answer directly."
+        )
+        input_messages = [SystemMessage(content=instruction)] + history_messages
+
+        yield {"type": "progress", "step": "llm_generation_started", "status": "started", "meta": {"model": model}}
+
+        raw_chunks: List[str] = []
+        final_output = ""
+        try:
+            async for event in app.astream_events({"messages": input_messages}, version="v2"):
+                kind = event.get("event")
+                if kind == "on_chat_model_stream":
+                    chunk = event.get("data", {}).get("chunk")
+                    content = getattr(chunk, "content", None)
+                    if isinstance(content, str) and content:
+                        raw_chunks.append(content)
+                        yield {"type": "token", "content": content}
+                    elif isinstance(content, list):
+                        for part in content:
+                            if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
+                                raw_chunks.append(part["text"])
+                                yield {"type": "token", "content": part["text"]}
+                elif kind == "on_chain_end" and event.get("name") == "LangGraph":
+                    msgs = event.get("data", {}).get("output", {}).get("messages", [])
+                    if msgs and isinstance(msgs[-1], AIMessage) and isinstance(msgs[-1].content, str):
+                        final_output = msgs[-1].content
+
+            output = self._normalize_agent_output(final_output or "".join(raw_chunks) or "No response generated.")
+            yield {"type": "progress", "step": "llm_generation_completed", "status": "completed", "meta": {"model": model}}
+
+            sources = self._build_sources(results)
+            yield {"type": "progress", "step": "sources_attached", "status": "completed", "meta": {"source_count": len(sources)}}
+
+            ai_message_id = await chat_history.add_message(AIMessage(content=output), sources=sources)
+            yield {"type": "progress", "step": "response_saved", "status": "completed", "meta": {"message_id": ai_message_id}}
+
+            try:
+                from app.worker_router import extract_chat_facts_task
+                extract_chat_facts_task.delay(message, user_id, project_id=project_id)
+            except Exception as e:
+                logger.warning(f"Failed to dispatch fact extraction task: {e}")
+
+            yield {
+                "type": "done",
+                "id": ai_message_id,
+                "role": "assistant",
+                "content": output,
+                "sources": sources,
+                "created_at": datetime.utcnow().isoformat(),
+                "turn_status": "completed",
+            }
+        except Exception as e:
+            logger.error(f"Streaming agent failed: {e}")
+            yield {"type": "progress", "step": "llm_generation_completed", "status": "failed", "meta": {"error": str(e)}}
+            yield {
+                "type": "done",
+                "id": 0,
+                "role": "assistant",
+                "content": "I'm sorry, I encountered an error while thinking.",
+                "sources": [],
+                "created_at": datetime.utcnow().isoformat(),
+                "turn_status": "failed",
+                "error": str(e),
             }
 
 agent_service = AgentService()

@@ -16,6 +16,7 @@
             >
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
             </svg>
+            <CatProgressLoader />
             <span class="animate-pulse text-gray-900 dark:text-white font-semibold">Thinking...</span>
             <span v-if="steps.length > 0" class="text-[11px] text-gray-400 dark:text-zinc-600 font-mono">
               ({{ steps.filter(s => s.status === 'completed').length }}/{{ steps.length }})
@@ -59,6 +60,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import CatProgressLoader from './CatProgressLoader.vue';
 
 const props = defineProps({
   steps: { type: Array, default: () => [] },

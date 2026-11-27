@@ -154,8 +154,15 @@ export const useChatStore = defineStore('chat', () => {
         }
 
         shouldReconnect.value = true;
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${window.location.hostname}:8000/ws/${userId}`;
+        let wsUrl;
+        try {
+            const parsed = new URL(API_URL);
+            const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+            wsUrl = `${wsProto}//${parsed.host}/ws/${userId}`;
+        } catch {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            wsUrl = `${protocol}//${window.location.hostname}:8000/ws/${userId}`;
+        }
 
         socket.value = new WebSocket(wsUrl);
 
@@ -324,26 +331,105 @@ export const useChatStore = defineStore('chat', () => {
 
         thinking.value = true;
         currentContext.value = [];
-        connectWebSocket();
+
+        const streamMsgId = `stream-${tempId}`;
+        let assistantAdded = false;
+        const ensureAssistantMsg = () => {
+            if (!assistantAdded) {
+                messages.value.push({
+                    id: streamMsgId,
+                    role: 'assistant',
+                    content: '',
+                    sources: [],
+                    created_at: new Date().toISOString()
+                });
+                assistantAdded = true;
+            }
+            return messages.value.find(m => m.id === streamMsgId);
+        };
 
         try {
-            const headers = await getAuthHeaders();
-            const response = await axios.post(
-                `${API_URL}/chat/sessions/${currentSession.value.id}/message`,
+            const { headers } = await getAuthHeaders();
+            const response = await fetch(
+                `${API_URL}/chat/sessions/${currentSession.value.id}/message/stream`,
                 {
-                    content,
-                    model: selectedModel.value,
-                    temperature: effectiveTemperature,
-                    max_tokens: effectiveMaxTokens,
-                    client_turn_id: clientTurnId
-                },
-                headers
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...headers,
+                    },
+                    body: JSON.stringify({
+                        content,
+                        model: selectedModel.value,
+                        temperature: effectiveTemperature,
+                        max_tokens: effectiveMaxTokens,
+                        client_turn_id: clientTurnId
+                    })
+                }
             );
 
-            messages.value.push(response.data);
+            if (!response.ok || !response.body) {
+                const errText = await response.text().catch(() => '');
+                throw new Error(errText || `HTTP ${response.status}`);
+            }
 
-            if (response.data.sources && response.data.sources.length > 0) {
-                currentContext.value = response.data.sources;
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+
+                for (const rawLine of lines) {
+                    const line = rawLine.trim();
+                    if (!line.startsWith('data:')) continue;
+                    const payloadStr = line.slice(5).trim();
+                    if (!payloadStr) continue;
+
+                    let evt;
+                    try {
+                        evt = JSON.parse(payloadStr);
+                    } catch {
+                        continue;
+                    }
+
+                    if (evt.type === 'progress') {
+                        upsertTurnStep({
+                            session_id: Number(currentSession.value.id),
+                            client_turn_id: clientTurnId,
+                            step: evt.step,
+                            status: evt.status,
+                            timestamp: new Date().toISOString(),
+                            meta: evt.meta || {}
+                        });
+                    } else if (evt.type === 'token' && evt.content) {
+                        const msgObj = ensureAssistantMsg();
+                        if (msgObj) msgObj.content += evt.content;
+                    } else if (evt.type === 'done') {
+                        const msgObj = ensureAssistantMsg();
+                        if (msgObj) {
+                            msgObj.id = evt.id || msgObj.id;
+                            msgObj.content = evt.content || msgObj.content;
+                            msgObj.sources = evt.sources || [];
+                            msgObj.created_at = evt.created_at || msgObj.created_at;
+                        }
+                        if (evt.sources && evt.sources.length > 0) {
+                            currentContext.value = evt.sources;
+                        }
+                        upsertTurnStep({
+                            session_id: Number(currentSession.value.id),
+                            client_turn_id: clientTurnId,
+                            step: evt.turn_status === 'failed' ? 'turn_failed' : 'turn_completed',
+                            status: evt.turn_status === 'failed' ? 'failed' : 'completed',
+                            timestamp: new Date().toISOString(),
+                            meta: {}
+                        });
+                    }
+                }
             }
 
             const index = sessions.value.findIndex(s => s.id === currentSession.value.id);
