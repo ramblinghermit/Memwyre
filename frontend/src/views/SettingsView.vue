@@ -603,6 +603,20 @@ const loadSessions = async () => {
   }
 };
 
+const formatDate = (val) => {
+  if (!val) return 'Recently';
+  try {
+    return new Date(val).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Recently';
+  }
+};
+
 const revokeSession = async (sess) => {
   try {
     await sess.revoke();
