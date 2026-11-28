@@ -651,6 +651,7 @@ ADDITIONAL AGENT INSTRUCTIONS:
                     location=getattr(settings, "VERTEX_LOCATION", "global") or "global",
                     temperature=temperature,
                     max_output_tokens=max_tokens,
+                    streaming=True,
                 )
             if settings.GEMINI_API_KEY:
                 return ChatGoogleGenerativeAI(
@@ -658,6 +659,7 @@ ADDITIONAL AGENT INSTRUCTIONS:
                     model=model_name,
                     temperature=temperature,
                     max_output_tokens=max_tokens,
+                    streaming=True,
                 )
             raise ValueError("Neither Vertex AI credentials nor GEMINI_API_KEY is configured.")
 
@@ -674,17 +676,19 @@ ADDITIONAL AGENT INSTRUCTIONS:
         from app.schemas.document import Chunk as ChunkSchema
 
         for res in results:
-            meta = res["metadata"]
-            if meta.get("type") == "fact":
-                continue
+            meta = res.get("metadata") or {}
+            doc_id = (
+                meta.get("memory_id")
+                or meta.get("document_id")
+                or meta.get("fact_id")
+                or "unknown"
+            )
 
-            doc_id = "unknown"
-            if meta.get("memory_id"):
-                doc_id = meta.get("memory_id")
-            elif meta.get("document_id"):
-                doc_id = meta.get("document_id")
-
-            title = meta.get("title", "Untitled")
+            title = (
+                meta.get("title")
+                or meta.get("source_title")
+                or ("Entity Profile" if meta.get("type") == "entity_profile" else "Memory")
+            )
             chunk_data = None
             if res.get("chunk"):
                 try:
@@ -695,13 +699,14 @@ ADDITIONAL AGENT INSTRUCTIONS:
             source_obj = {
                 "title": title,
                 "id": str(doc_id),
-                "content": res["text"],
+                "content": res.get("text", ""),
                 "metadata": meta,
                 "chunk": chunk_data,
             }
 
             if any(
-                (doc_id != "unknown" and s.get("id") == str(doc_id)) or s.get("title") == title
+                (doc_id != "unknown" and s.get("id") == str(doc_id))
+                or (s.get("title") == title and s.get("content") == source_obj["content"])
                 for s in sources
             ):
                 continue
@@ -740,6 +745,8 @@ ADDITIONAL AGENT INSTRUCTIONS:
         class SearchMemoryInput(BaseModel):
             query: str = Field(description="The query to search for in the brain vault.")
 
+        tool_results: List[Dict[str, Any]] = []
+
         async def search_memory_wrapper(query: str):
             async with AsyncSessionLocal() as db:
                 res_list = await retrieval_service.search_memories(
@@ -747,6 +754,7 @@ ADDITIONAL AGENT INSTRUCTIONS:
                 )
             if not res_list:
                 return "No relevant memories found."
+            tool_results.extend(res_list)
             return self._build_memwyre_context(res_list)
 
         search_tool = StructuredTool.from_function(
@@ -777,12 +785,18 @@ ADDITIONAL AGENT INSTRUCTIONS:
             yield {"type": "progress", "step": "memory_search_completed", "status": "failed", "meta": {"error": str(e)}}
 
         question_date_str = datetime.now().strftime("%Y-%m-%d")
-        instruction = (
-            f"You are a helpful AI memory assistant. Based on the retrieved context below, answer the user's question clearly.\n\n"
-            f"Current Date: {question_date_str}\n\n"
-            f"Retrieved Context:\n{context_str or 'No relevant memories found in the initial search.'}\n\n"
-            f"If context is insufficient, you can call 'search_memory', otherwise answer directly."
-        )
+        instruction = f"""You are Memwyre, the user's personal AI memory assistant.
+
+Current Date: {question_date_str}
+
+Retrieved Context:
+{context_str or 'No relevant memories found in the initial search.'}
+
+Guidelines:
+1. Ground your answer in the Retrieved Context and any `search_memory` tool results. Never invent facts, projects, dates, or sources that are not present.
+2. If the Retrieved Context is empty or insufficient to answer confidently, call `search_memory` with a focused query before answering.
+3. Resolve relative dates (e.g. "last week", "yesterday") against Current Date ({question_date_str}) and mention exact dates or source titles when helpful.
+4. Keep responses concise, well-structured Markdown (short paragraphs and bullet points where useful). Do not prefix with "Answer:" or repeat boilerplate."""
         input_messages = [SystemMessage(content=instruction)] + history_messages
 
         yield {"type": "progress", "step": "llm_generation_started", "status": "started", "meta": {"model": model}}
@@ -792,7 +806,12 @@ ADDITIONAL AGENT INSTRUCTIONS:
         try:
             async for event in app.astream_events({"messages": input_messages}, version="v2"):
                 kind = event.get("event")
-                if kind == "on_chat_model_stream":
+                if kind == "on_tool_start" and event.get("name") == "search_memory":
+                    q = (event.get("data", {}).get("input") or {}).get("query", "")
+                    yield {"type": "progress", "step": "tool_search_started", "status": "started", "meta": {"query": q}}
+                elif kind == "on_tool_end" and event.get("name") == "search_memory":
+                    yield {"type": "progress", "step": "tool_search_completed", "status": "completed", "meta": {"result_count": len(tool_results)}}
+                elif kind == "on_chat_model_stream":
                     chunk = event.get("data", {}).get("chunk")
                     content = getattr(chunk, "content", None)
                     if isinstance(content, str) and content:
@@ -817,7 +836,7 @@ ADDITIONAL AGENT INSTRUCTIONS:
             output = self._normalize_agent_output(final_output or "".join(raw_chunks) or "No response generated.")
             yield {"type": "progress", "step": "llm_generation_completed", "status": "completed", "meta": {"model": model}}
 
-            sources = self._build_sources(results)
+            sources = self._build_sources(results + tool_results)
             yield {"type": "progress", "step": "sources_attached", "status": "completed", "meta": {"source_count": len(sources)}}
 
             ai_message_id = await chat_history.add_message(AIMessage(content=output), sources=sources)

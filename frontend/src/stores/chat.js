@@ -10,6 +10,8 @@ const STEP_ORDER = [
     'memory_search_started',
     'memory_search_completed',
     'llm_generation_started',
+    'tool_search_started',
+    'tool_search_completed',
     'llm_generation_completed',
     'sources_attached',
     'response_saved',
@@ -22,6 +24,8 @@ const STEP_LABELS = {
     memory_search_started: 'Searching memory/documents',
     memory_search_completed: 'Memory search completed',
     llm_generation_started: 'Generating answer',
+    tool_search_started: 'Searching brain vault',
+    tool_search_completed: 'Retrieved additional context',
     llm_generation_completed: 'Generation completed',
     sources_attached: 'Attaching sources',
     response_saved: 'Saving response',
@@ -58,7 +62,7 @@ export const useChatStore = defineStore('chat', () => {
     const isLoading = ref(false);
     const error = ref(null);
     const thinking = ref(false);
-    const selectedModel = ref('gemini-2.5-flash');
+    const selectedModel = ref('gemini-3.5-flash');
     const currentContext = ref([]);
 
     const socket = ref(null);
@@ -69,16 +73,15 @@ export const useChatStore = defineStore('chat', () => {
     const turnProgressById = ref({});
 
     const storedModel = localStorage.getItem('chat-model');
-    if (storedModel && storedModel !== 'undefined' && storedModel !== 'moonshotai.kimi-k2.5') {
+    if (storedModel && storedModel !== 'undefined' && storedModel !== 'moonshotai.kimi-k2.5' && storedModel !== 'gemini-2.5-flash') {
         selectedModel.value = storedModel;
     } else {
-        selectedModel.value = 'gemini-2.5-flash';
+        selectedModel.value = 'gemini-3.5-flash';
     }
 
     const availableModels = [
-        { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
-        { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite' },
-        { id: 'moonshotai.kimi-k2.5', name: 'Kimi K2.5' }
+        { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash' },
+        { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite' }
     ];
 
     const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';

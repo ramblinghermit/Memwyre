@@ -37,11 +37,14 @@
     </div>
 
     <span class="text-[10px] text-gray-400 dark:text-zinc-500 px-2 py-0.5 rounded-md bg-gray-100/60 dark:bg-zinc-800/50">
-      Kimi K2.5
+      {{ modelLabel }}
     </span>
   </div>
 </template>
 
 <script setup>
+defineProps({
+  modelLabel: { type: String, default: 'Gemini 3.5 Flash' },
+});
 defineEmits(['copy', 'feedback']);
 </script>
