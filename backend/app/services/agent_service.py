@@ -1,5 +1,6 @@
 import logging
 import json
+import os
 import re
 from typing import List, Dict, Any, Optional, Callable, Awaitable
 from datetime import datetime
@@ -294,42 +295,8 @@ class AgentService:
                 logger.warning(f"Progress callback failed for step '{step}': {e}")
         
         # 2. Setup LLM based on requested model
-        llm = None
-        
-        def get_llm(model_name):
-            from app.services.llm_service_v2 import llm_service_v2
-            
-            provider = getattr(settings, "DEFAULT_LLM_PROVIDER", "openai").lower()
-            model_lower = (model_name or "").lower()
-            
-            if provider == "bedrock" or "kimi" in model_lower or "bedrock" in model_lower:
-                return llm_service_v2._get_bedrock_llm(temperature=temperature)
-                
-            google_key = settings.GEMINI_API_KEY
-            
-            if "gemini" in model_lower:
-                if google_key:
-                    return ChatGoogleGenerativeAI(
-                        google_api_key=google_key, 
-                        model=model_name,
-                        temperature=temperature,
-                        max_output_tokens=max_tokens
-                    )
-                raise ValueError("Google API Key not configured.")
-            elif "gpt" in model_lower:
-                if settings.OPENAI_API_KEY:
-                    return ChatOpenAI(
-                        api_key=settings.OPENAI_API_KEY, 
-                        model=model_name,
-                        temperature=temperature,
-                        max_tokens=max_tokens
-                    )
-                raise ValueError("OpenAI API Key not configured.")
-            else:
-                return llm_service_v2._get_default_llm(temperature=temperature)
-
         try:
-            llm = get_llm(model)
+            llm = self._build_llm(model, temperature, max_tokens)
         except ValueError as e:
             await emit_progress("llm_generation_completed", "failed", {"error": str(e), "model": model})
             return {
@@ -644,6 +611,56 @@ ADDITIONAL AGENT INSTRUCTIONS:
                 "error": str(e)
             }
 
+    def _build_llm(self, model_name: str, temperature: float, max_tokens: int):
+        """Build a LangChain chat model, preferring Vertex AI when configured."""
+        from app.core.vertex_client import vertex_ai_client
+        from app.services.llm_service_v2 import llm_service_v2
+
+        provider = getattr(settings, "DEFAULT_LLM_PROVIDER", "vertex").lower()
+        model_lower = (model_name or "").lower()
+
+        if "kimi" in model_lower or "bedrock" in model_lower or provider == "bedrock":
+            return llm_service_v2._get_bedrock_llm(temperature=temperature)
+
+        if "gpt" in model_lower:
+            if settings.OPENAI_API_KEY:
+                return ChatOpenAI(
+                    api_key=settings.OPENAI_API_KEY,
+                    model=model_name,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            raise ValueError("OpenAI API Key not configured.")
+
+        if "gemini" in model_lower or provider == "vertex":
+            cred_path = vertex_ai_client._resolve_credentials_path()
+            if provider == "vertex" or cred_path:
+                if cred_path:
+                    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = cred_path
+                target_model = (
+                    model_name
+                    if "gemini" in model_lower
+                    else getattr(settings, "VERTEX_MODEL", "gemini-2.5-flash")
+                )
+                return ChatGoogleGenerativeAI(
+                    model=target_model,
+                    vertexai=True,
+                    project=getattr(settings, "VERTEX_PROJECT", "memwyre"),
+                    location=getattr(settings, "VERTEX_LOCATION", "global"),
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                )
+            if settings.GEMINI_API_KEY:
+                return ChatGoogleGenerativeAI(
+                    google_api_key=settings.GEMINI_API_KEY,
+                    model=model_name,
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                )
+            raise ValueError("Neither Vertex AI credentials nor GEMINI_API_KEY is configured.")
+
+        return llm_service_v2._get_default_llm(temperature=temperature)
+
     def _build_sources(self, results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         sources: List[Dict[str, Any]] = []
         if not results:
@@ -708,33 +725,8 @@ ADDITIONAL AGENT INSTRUCTIONS:
                 if session_obj:
                     project_id = getattr(session_obj, "project_id", None)
 
-        from app.services.llm_service_v2 import llm_service_v2
-
         try:
-            provider = getattr(settings, "DEFAULT_LLM_PROVIDER", "openai").lower()
-            model_lower = (model or "").lower()
-            if provider == "bedrock" or "kimi" in model_lower or "bedrock" in model_lower:
-                llm = llm_service_v2._get_bedrock_llm(temperature=temperature)
-            elif "gemini" in model_lower:
-                if not settings.GEMINI_API_KEY:
-                    raise ValueError("Google API Key not configured.")
-                llm = ChatGoogleGenerativeAI(
-                    google_api_key=settings.GEMINI_API_KEY,
-                    model=model,
-                    temperature=temperature,
-                    max_output_tokens=max_tokens,
-                )
-            elif "gpt" in model_lower:
-                if not settings.OPENAI_API_KEY:
-                    raise ValueError("OpenAI API Key not configured.")
-                llm = ChatOpenAI(
-                    api_key=settings.OPENAI_API_KEY,
-                    model=model,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
-            else:
-                llm = llm_service_v2._get_default_llm(temperature=temperature)
+            llm = self._build_llm(model, temperature, max_tokens)
         except Exception as e:
             yield {"type": "progress", "step": "llm_generation_completed", "status": "failed", "meta": {"error": str(e)}}
             yield {"type": "done", "id": 0, "content": f"Configuration Error: {e}", "sources": [], "turn_status": "failed"}
