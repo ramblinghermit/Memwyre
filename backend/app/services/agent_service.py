@@ -619,9 +619,6 @@ ADDITIONAL AGENT INSTRUCTIONS:
         provider = getattr(settings, "DEFAULT_LLM_PROVIDER", "vertex").lower()
         model_lower = (model_name or "").lower()
 
-        if "kimi" in model_lower or "bedrock" in model_lower or provider == "bedrock":
-            return llm_service_v2._get_bedrock_llm(temperature=temperature)
-
         if "gpt" in model_lower:
             if settings.OPENAI_API_KEY:
                 return ChatOpenAI(
@@ -632,21 +629,26 @@ ADDITIONAL AGENT INSTRUCTIONS:
                 )
             raise ValueError("OpenAI API Key not configured.")
 
+        if provider == "bedrock" or "bedrock" in model_lower:
+            return llm_service_v2._get_bedrock_llm(temperature=temperature)
+
         if "gemini" in model_lower or provider == "vertex":
             cred_path = vertex_ai_client._resolve_credentials_path()
             if provider == "vertex" or cred_path:
                 if cred_path:
                     os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = cred_path
-                target_model = (
-                    model_name
-                    if "gemini" in model_lower
-                    else getattr(settings, "VERTEX_MODEL", "gemini-2.5-flash")
-                )
+                # Project 'memwyre' serves gemini-3.5-flash / gemini-3.5-flash-lite on global
+                if "gemini-3" in model_lower:
+                    target_model = model_name
+                else:
+                    target_model = getattr(settings, "VERTEX_MODEL", "gemini-3.5-flash")
+                    if target_model == "gemini-2.5-flash":
+                        target_model = "gemini-3.5-flash"
                 return ChatGoogleGenerativeAI(
                     model=target_model,
                     vertexai=True,
                     project=getattr(settings, "VERTEX_PROJECT", "memwyre"),
-                    location=getattr(settings, "VERTEX_LOCATION", "global"),
+                    location=getattr(settings, "VERTEX_LOCATION", "global") or "global",
                     temperature=temperature,
                     max_output_tokens=max_tokens,
                 )
@@ -658,6 +660,9 @@ ADDITIONAL AGENT INSTRUCTIONS:
                     max_output_tokens=max_tokens,
                 )
             raise ValueError("Neither Vertex AI credentials nor GEMINI_API_KEY is configured.")
+
+        if "kimi" in model_lower:
+            return llm_service_v2._get_bedrock_llm(temperature=temperature)
 
         return llm_service_v2._get_default_llm(temperature=temperature)
 
@@ -800,8 +805,14 @@ ADDITIONAL AGENT INSTRUCTIONS:
                                 yield {"type": "token", "content": part["text"]}
                 elif kind == "on_chain_end" and event.get("name") == "LangGraph":
                     msgs = event.get("data", {}).get("output", {}).get("messages", [])
-                    if msgs and isinstance(msgs[-1], AIMessage) and isinstance(msgs[-1].content, str):
-                        final_output = msgs[-1].content
+                    if msgs and isinstance(msgs[-1], AIMessage):
+                        c = msgs[-1].content
+                        if isinstance(c, str):
+                            final_output = c
+                        elif isinstance(c, list):
+                            final_output = "".join(
+                                p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text"
+                            )
 
             output = self._normalize_agent_output(final_output or "".join(raw_chunks) or "No response generated.")
             yield {"type": "progress", "step": "llm_generation_completed", "status": "completed", "meta": {"model": model}}
