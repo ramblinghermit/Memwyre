@@ -205,54 +205,98 @@ class AgentService:
             return f"<think>\n{reasoning_text}\n</think>"
         return answer_text
 
-    def _build_memwyre_context(self, results: List[Dict[str, Any]]) -> str:
+    def _dedupe_results(self, results: List[Dict[str, Any]], existing: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+        """Deduplicate retrieved results in the same order used for _build_sources."""
+        seen: List[Dict[str, Any]] = list(existing or [])
+        unique: List[Dict[str, Any]] = []
+        for res in results or []:
+            meta = res.get("metadata") or {}
+            doc_id = (
+                meta.get("memory_id")
+                or meta.get("document_id")
+                or meta.get("fact_id")
+                or "unknown"
+            )
+            title = (
+                meta.get("title")
+                or meta.get("source_title")
+                or ("Entity Profile" if meta.get("type") in ("profile", "entity_profile") else "Memory")
+            )
+            content = res.get("text", "")
+            is_dup = any(
+                (
+                    (
+                        (s.get("metadata") or {}).get("memory_id")
+                        or (s.get("metadata") or {}).get("document_id")
+                        or (s.get("metadata") or {}).get("fact_id")
+                        or "unknown"
+                    )
+                    == doc_id
+                    and doc_id != "unknown"
+                )
+                or (
+                    (
+                        (s.get("metadata") or {}).get("title")
+                        or (s.get("metadata") or {}).get("source_title")
+                        or ("Entity Profile" if (s.get("metadata") or {}).get("type") in ("profile", "entity_profile") else "Memory")
+                    )
+                    == title
+                    and s.get("text", "") == content
+                )
+                for s in seen
+            )
+            if not is_dup:
+                seen.append(res)
+                unique.append(res)
+        return unique
+
+    def _build_memwyre_context(self, results: List[Dict[str, Any]], start_index: int = 1) -> str:
         """
-        Format retrieved context using Memwyre standards (Time-Aware).
-        Separates Entity Profiles from regular chunks/facts.
+        Format retrieved context using Memwyre standards (Time-Aware) with
+        1-based indices [1], [2], ... aligned 1:1 with _build_sources().
         """
         profile_snippets = []
         result_snippets = []
-        result_counter = 0
-        
+        idx = start_index - 1
+
         for r in results:
+            idx += 1
             meta = r.get("metadata", {})
             result_type = meta.get("type", "")
-            
-            # Entity Profiles go into a separate section
+
             if result_type == "profile":
                 entity_name = meta.get("entity_name", "Unknown")
-                profile_snippets.append(f"[{entity_name}]\n{r.get('text', '')}")
+                profile_snippets.append(f"[{idx}] (Entity Profile: {entity_name})\n{r.get('text', '')}")
                 continue
-            
-            result_counter += 1
+
             chunk = r.get("chunk", None)
-            
+
             # Extract Temporal Signals
             valid_from = meta.get("valid_from")
             valid_until = meta.get("valid_until")
             created_at = meta.get("created_at")
-            
+
             # Fallback
             generic_date = meta.get("date") or meta.get("timestamp")
-            
+
             # Construct Temporal Line
             vals = []
             if valid_from: vals.append(f"Event Date: {valid_from}")
             if valid_until: vals.append(f"| Valid Until: {valid_until}")
             if created_at: vals.append(f"| Recorded: {created_at}")
-            
+
             date_str = " ".join(vals)
             if not date_str and generic_date: date_str = f"Date: {generic_date}"
             if not date_str: date_str = "Date: Unknown"
-            
+
             # Content Construction
             content = r.get("text", "")
             if chunk:
                if hasattr(chunk, 'text') and chunk.text and chunk.text != content:
                    content = f"Fact: {content}\nChunk: {chunk.text}"
-            
-            result_snippets.append(f"[Result {result_counter}] ({date_str.strip()})\nContent: {content}")
-        
+
+            result_snippets.append(f"[{idx}] ({date_str.strip()})\nContent: {content}")
+
         # Assemble final context string
         sections = []
         if profile_snippets:
@@ -746,6 +790,7 @@ ADDITIONAL AGENT INSTRUCTIONS:
             query: str = Field(description="The query to search for in the brain vault.")
 
         tool_results: List[Dict[str, Any]] = []
+        results: List[Dict[str, Any]] = []
 
         async def search_memory_wrapper(query: str):
             async with AsyncSessionLocal() as db:
@@ -754,8 +799,13 @@ ADDITIONAL AGENT INSTRUCTIONS:
                 )
             if not res_list:
                 return "No relevant memories found."
-            tool_results.extend(res_list)
-            return self._build_memwyre_context(res_list)
+            existing = results + tool_results
+            new_items = self._dedupe_results(res_list, existing=existing)
+            if not new_items:
+                return "No new memories found beyond those already retrieved."
+            start_idx = len(existing) + 1
+            tool_results.extend(new_items)
+            return self._build_memwyre_context(new_items, start_index=start_idx)
 
         search_tool = StructuredTool.from_function(
             func=search_memory_wrapper,
@@ -770,15 +820,15 @@ ADDITIONAL AGENT INSTRUCTIONS:
         history_messages = await chat_history.aget_messages(limit=20)
 
         context_str = ""
-        results: List[Dict[str, Any]] = []
         yield {"type": "progress", "step": "memory_search_started", "status": "started", "meta": {}}
         try:
             async with AsyncSessionLocal() as db:
-                results = await retrieval_service.search_memories(
+                raw_results = await retrieval_service.search_memories(
                     query=message, user_id=user_id, db=db, top_k=3, project_id=project_id
                 )
+                results = self._dedupe_results(raw_results)
                 if results:
-                    context_str = self._build_memwyre_context(results)
+                    context_str = self._build_memwyre_context(results, start_index=1)
             yield {"type": "progress", "step": "memory_search_completed", "status": "completed", "meta": {"result_count": len(results)}}
         except Exception as e:
             logger.error(f"Context pre-fetch failed: {e}")
@@ -796,7 +846,8 @@ Guidelines:
 1. Ground your answer in the Retrieved Context and any `search_memory` tool results. Never invent facts, projects, dates, or sources that are not present.
 2. If the Retrieved Context is empty or insufficient to answer confidently, call `search_memory` with a focused query before answering.
 3. Resolve relative dates (e.g. "last week", "yesterday") against Current Date ({question_date_str}) and mention exact dates or source titles when helpful.
-4. Keep responses concise, well-structured Markdown (short paragraphs and bullet points where useful). Do not prefix with "Answer:" or repeat boilerplate."""
+4. Cite your sources inline using bracketed numbers like [1] or [2] immediately after the claim they support, matching the numbered items ([1], [2], ...) in Retrieved Context or `search_memory` results. Only cite numbers present in the context, and do not add a separate "Sources:" list at the end.
+5. Keep responses concise, well-structured Markdown (short paragraphs and bullet points where useful). Do not prefix with "Answer:" or repeat boilerplate."""
         input_messages = [SystemMessage(content=instruction)] + history_messages
 
         yield {"type": "progress", "step": "llm_generation_started", "status": "started", "meta": {"model": model}}

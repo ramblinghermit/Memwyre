@@ -315,9 +315,10 @@ export const useChatStore = defineStore('chat', () => {
         const effectiveMaxTokens = Math.round(clampNumber(maxTokens, 128, 8192, 2800));
 
         const clientTurnId = createClientTurnId();
-        resetTurnProgress();
+        const turnStartTime = Date.now();
         activeTurnId.value = clientTurnId;
         turnProgressById.value = {
+            ...turnProgressById.value,
             [clientTurnId]: {
                 sessionId: Number(currentSession.value.id),
                 steps: []
@@ -336,20 +337,19 @@ export const useChatStore = defineStore('chat', () => {
         currentContext.value = [];
 
         const streamMsgId = `stream-${tempId}`;
-        let assistantAdded = false;
-        const ensureAssistantMsg = () => {
-            if (!assistantAdded) {
-                messages.value.push({
-                    id: streamMsgId,
-                    role: 'assistant',
-                    content: '',
-                    sources: [],
-                    created_at: new Date().toISOString()
-                });
-                assistantAdded = true;
-            }
-            return messages.value.find(m => m.id === streamMsgId);
-        };
+        messages.value.push({
+            id: streamMsgId,
+            role: 'assistant',
+            content: '',
+            sources: [],
+            turnId: clientTurnId,
+            startTime: turnStartTime,
+            durationMs: null,
+            isStreaming: true,
+            reasoningSteps: [],
+            created_at: new Date().toISOString()
+        });
+        const getAssistantMsg = () => messages.value.find(m => m.id === streamMsgId || (m.turnId === clientTurnId && m.role === 'assistant'));
 
         try {
             const { headers } = await getAuthHeaders();
@@ -409,20 +409,14 @@ export const useChatStore = defineStore('chat', () => {
                             timestamp: new Date().toISOString(),
                             meta: evt.meta || {}
                         });
+                        const msgObj = getAssistantMsg();
+                        if (msgObj) {
+                            msgObj.reasoningSteps = [...(turnProgressById.value[clientTurnId]?.steps || [])];
+                        }
                     } else if (evt.type === 'token' && evt.content) {
-                        const msgObj = ensureAssistantMsg();
+                        const msgObj = getAssistantMsg();
                         if (msgObj) msgObj.content += evt.content;
                     } else if (evt.type === 'done') {
-                        const msgObj = ensureAssistantMsg();
-                        if (msgObj) {
-                            msgObj.id = evt.id || msgObj.id;
-                            msgObj.content = evt.content || msgObj.content;
-                            msgObj.sources = evt.sources || [];
-                            msgObj.created_at = evt.created_at || msgObj.created_at;
-                        }
-                        if (evt.sources && evt.sources.length > 0) {
-                            currentContext.value = evt.sources;
-                        }
                         upsertTurnStep({
                             session_id: Number(currentSession.value.id),
                             client_turn_id: clientTurnId,
@@ -431,6 +425,19 @@ export const useChatStore = defineStore('chat', () => {
                             timestamp: new Date().toISOString(),
                             meta: {}
                         });
+                        const msgObj = getAssistantMsg();
+                        if (msgObj) {
+                            msgObj.id = evt.id || msgObj.id;
+                            msgObj.content = evt.content || msgObj.content;
+                            msgObj.sources = evt.sources || [];
+                            msgObj.created_at = evt.created_at || msgObj.created_at;
+                            msgObj.isStreaming = false;
+                            msgObj.durationMs = Date.now() - turnStartTime;
+                            msgObj.reasoningSteps = [...(turnProgressById.value[clientTurnId]?.steps || [])];
+                        }
+                        if (evt.sources && evt.sources.length > 0) {
+                            currentContext.value = evt.sources;
+                        }
                     }
                 }
             }
@@ -463,7 +470,18 @@ export const useChatStore = defineStore('chat', () => {
             ];
             snapshot[clientTurnId] = existing;
             turnProgressById.value = snapshot;
+            const msgObj = getAssistantMsg();
+            if (msgObj) {
+                msgObj.isStreaming = false;
+                msgObj.durationMs = msgObj.durationMs ?? (Date.now() - turnStartTime);
+                msgObj.reasoningSteps = [...existing.steps];
+            }
         } finally {
+            const msgObj = getAssistantMsg();
+            if (msgObj && msgObj.isStreaming) {
+                msgObj.isStreaming = false;
+                msgObj.durationMs = msgObj.durationMs ?? (Date.now() - turnStartTime);
+            }
             thinking.value = false;
         }
     }

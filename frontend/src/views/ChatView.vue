@@ -190,17 +190,6 @@ function handleOpenSource(source) {
             />
           </template>
         </div>
-
-        <!-- Live Agent Progress Rail -->
-        <AgentProgressRail
-          v-if="chatStore.thinking"
-          class="max-w-3xl mx-auto mt-2"
-          :steps="activeThinkingSteps"
-          :turn-id="activeTurnId || ''"
-          :waiting-for-first-step="waitingForFirstStep"
-          :expanded="isThinkingExpanded(activeTurnId)"
-          @toggle="toggleThinkingTurn(activeTurnId)"
-        />
       </div>
 
       <!-- Floating Input Composer (When messages exist) -->
