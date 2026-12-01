@@ -19,7 +19,7 @@
                 "ecr:UploadLayerPart",
                 "ecr:CompleteLayerUpload"
             ],
-            "Resource": "arn:aws:ecr:us-east-1:011939521109:repository/memwyre-backend"
+            "Resource": "arn:aws:ecr:us-east-1:354454790640:repository/memwyre-backend"
         },
         {
             "Sid": "S3Deploy",
@@ -32,15 +32,15 @@
                 "s3:ListBucket"
             ],
             "Resource": [
-                "arn:aws:s3:::memwyre.tech",
-                "arn:aws:s3:::memwyre.tech/*"
+                "arn:aws:s3:::memwyre-tech-site",
+                "arn:aws:s3:::memwyre-tech-site/*"
             ]
         },
         {
             "Sid": "CloudFrontInvalidate",
             "Effect": "Allow",
             "Action": "cloudfront:CreateInvalidation",
-            "Resource": "arn:aws:cloudfront::911167915656:distribution/*"
+            "Resource": "arn:aws:cloudfront::354454790640:distribution/*"
         }
     ]
 }
