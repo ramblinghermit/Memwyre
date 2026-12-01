@@ -16,26 +16,12 @@
 
         <ReasoningPanel :thinking-text="thinkingText" />
 
-        <section v-if="answerText" :class="{ 'mb-4': keyPoints.length > 0 || actions.length > 0 }">
+        <section v-if="answerText">
           <div
             @click="handleProseClick"
             class="prose prose-invert prose-sm max-w-none prose-headings:mb-2 prose-headings:text-[#ecece8] prose-p:my-2 prose-p:text-[#ecece8] prose-strong:text-white prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-li:text-[#ecece8] prose-pre:my-3 prose-pre:p-3 prose-pre:rounded-xl prose-pre:bg-[#202020] prose-code:text-[0.9em] prose-code:text-[#ecece8] prose-table:block prose-table:overflow-x-auto text-[#ecece8]"
             v-html="renderChatMarkdown(answerText, sourceRows)"
           ></div>
-        </section>
-
-        <section v-if="keyPoints.length > 0" class="mb-4">
-          <p class="text-[11px] uppercase tracking-wider text-zinc-400 mb-2 font-semibold font-mono">Key Points</p>
-          <ul class="list-disc pl-5 space-y-1 text-sm text-[#ecece8]">
-            <li v-for="(point, idx) in keyPoints.slice(0, 5)" :key="`kp-${idx}`">{{ point }}</li>
-          </ul>
-        </section>
-
-        <section v-if="actions.length > 0" class="mb-4">
-          <p class="text-[11px] uppercase tracking-wider text-zinc-400 mb-2 font-semibold font-mono">Actions</p>
-          <ul class="list-disc pl-5 space-y-1 text-sm text-[#ecece8]">
-            <li v-for="(action, idx) in actions.slice(0, 5)" :key="`act-${idx}`">{{ action }}</li>
-          </ul>
         </section>
 
       </div>
@@ -74,21 +60,6 @@ const thinkingText = computed(() => {
 const answerText = computed(() => {
   return parsedContent.value.answerText;
 });
-
-const lines = computed(() =>
-  answerText.value
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-);
-
-const keyPoints = computed(() =>
-  lines.value.filter((line) => /^([-*]|\d+\.)\s+/.test(line)).map((line) => line.replace(/^([-*]|\d+\.)\s+/, ''))
-);
-
-const actions = computed(() =>
-  lines.value.filter((line) => /^(next|action|todo|should|try|consider)\b/i.test(line))
-);
 
 const sourceRows = computed(() => {
   const src = props.message?.sources;

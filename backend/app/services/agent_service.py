@@ -191,18 +191,14 @@ class AgentService:
 
         normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
-        think_match = re.search(r"(?is)<(think|thinking)>\s*(.*?)\s*</\1>", normalized)
+        think_match = re.search(r"(?is)<(think|thinking|thought)>\s*(.*?)\s*</\1>", normalized)
         reasoning_text = self._normalize_markdown_block(think_match.group(2)) if think_match else ""
 
-        answer_text = re.sub(r"(?is)<(think|thinking)>\s*.*?\s*</\1>", "", normalized)
-        answer_text = re.sub(r"(?is)<(think|thinking)>[\s\S]*$", "", answer_text)
-        answer_text = re.sub(r"(?is)</?(think|thinking)>", "", answer_text)
+        answer_text = re.sub(r"(?is)<(think|thinking|thought)>\s*.*?\s*</\1>", "", normalized)
+        answer_text = re.sub(r"(?is)<(think|thinking|thought)>[\s\S]*$", "", answer_text)
+        answer_text = re.sub(r"(?is)</?(think|thinking|thought)>", "", answer_text)
         answer_text = self._normalize_markdown_block(answer_text)
 
-        if reasoning_text and answer_text:
-            return f"<think>\n{reasoning_text}\n</think>\n\n{answer_text}"
-        if reasoning_text:
-            return f"<think>\n{reasoning_text}\n</think>"
         return answer_text
 
     def _dedupe_results(self, results: List[Dict[str, Any]], existing: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
@@ -835,25 +831,41 @@ ADDITIONAL AGENT INSTRUCTIONS:
             yield {"type": "progress", "step": "memory_search_completed", "status": "failed", "meta": {"error": str(e)}}
 
         question_date_str = datetime.now().strftime("%Y-%m-%d")
-        instruction = f"""You are Memwyre, the user's personal AI memory assistant.
-
-Current Date: {question_date_str}
+        instruction = f"""You are Memwyre, a personal memory assistant. Current Date: {question_date_str}.
 
 Retrieved Context:
 {context_str or 'No relevant memories found in the initial search.'}
 
-Guidelines:
-1. Ground your answer in the Retrieved Context and any `search_memory` tool results. Never invent facts, projects, dates, or sources that are not present.
-2. If the Retrieved Context is empty or insufficient to answer confidently, call `search_memory` with a focused query before answering.
-3. Resolve relative dates (e.g. "last week", "yesterday") against Current Date ({question_date_str}) and mention exact dates or source titles when helpful.
-4. Cite your sources inline using bracketed numbers like [1] or [2] immediately after the claim they support, matching the numbered items ([1], [2], ...) in Retrieved Context or `search_memory` results. Only cite numbers present in the context, and do not add a separate "Sources:" list at the end.
-5. Keep responses concise, well-structured Markdown (short paragraphs and bullet points where useful). Do not prefix with "Answer:" or repeat boilerplate."""
+Rules:
+- Answer the user's exact question directly and concisely. Never roleplay, pitch features, lecture, or invent quizzes/exercises unless the user explicitly asks for one.
+- Ground every claim in Retrieved Context or `search_memory` tool results. If context is empty or insufficient, call `search_memory` with a focused query before answering. Never fabricate facts, projects, dates, or sources.
+- Cite sources inline using [1], [2], etc. immediately after each claim they support, matching the numbered items ([1], [2], ...) in Retrieved Context or `search_memory` (for example: "Priority 4 covers RAG pipelines [8]."). Only cite numbers present in context. Never add a separate "Sources:" list at the end.
+- Resolve relative dates against {question_date_str} and mention exact dates or titles when helpful.
+- Never output internal reasoning, `<think>`/`<thought>` tags, or meta-commentary. Use clean, concise Markdown without filler."""
         input_messages = [SystemMessage(content=instruction)] + history_messages
 
         yield {"type": "progress", "step": "llm_generation_started", "status": "started", "meta": {"model": model}}
 
         raw_chunks: List[str] = []
         final_output = ""
+        in_think_tag = False
+        stream_buf = ""
+
+        def _extract_visible_text(content_val) -> str:
+            if isinstance(content_val, str):
+                return content_val
+            if isinstance(content_val, list):
+                parts = []
+                for p in content_val:
+                    if not isinstance(p, dict):
+                        continue
+                    if p.get("thought") or p.get("type") in ("thinking", "thought", "reasoning"):
+                        continue
+                    if p.get("type") == "text" and p.get("text"):
+                        parts.append(p["text"])
+                return "".join(parts)
+            return ""
+
         try:
             async for event in app.astream_events({"messages": input_messages}, version="v2"):
                 kind = event.get("event")
@@ -864,25 +876,47 @@ Guidelines:
                     yield {"type": "progress", "step": "tool_search_completed", "status": "completed", "meta": {"result_count": len(tool_results)}}
                 elif kind == "on_chat_model_stream":
                     chunk = event.get("data", {}).get("chunk")
-                    content = getattr(chunk, "content", None)
-                    if isinstance(content, str) and content:
-                        raw_chunks.append(content)
-                        yield {"type": "token", "content": content}
-                    elif isinstance(content, list):
-                        for part in content:
-                            if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
-                                raw_chunks.append(part["text"])
-                                yield {"type": "token", "content": part["text"]}
+                    text_piece = _extract_visible_text(getattr(chunk, "content", None))
+                    if not text_piece:
+                        continue
+                    stream_buf += text_piece
+                    while stream_buf:
+                        if in_think_tag:
+                            end_m = re.search(r"(?is)</(?:think|thinking|thought)>", stream_buf)
+                            if not end_m:
+                                stream_buf = ""
+                                break
+                            stream_buf = stream_buf[end_m.end():]
+                            in_think_tag = False
+                        else:
+                            start_m = re.search(r"(?is)<(?:think|thinking|thought)>", stream_buf)
+                            if not start_m:
+                                # Hold back a partial '<' tag at the tail if present
+                                last_lt = stream_buf.rfind("<")
+                                if last_lt != -1 and len(stream_buf) - last_lt <= 12:
+                                    emit_now = stream_buf[:last_lt]
+                                    stream_buf = stream_buf[last_lt:]
+                                else:
+                                    emit_now = stream_buf
+                                    stream_buf = ""
+                                if emit_now:
+                                    raw_chunks.append(emit_now)
+                                    yield {"type": "token", "content": emit_now}
+                                break
+                            before = stream_buf[:start_m.start()]
+                            if before:
+                                raw_chunks.append(before)
+                                yield {"type": "token", "content": before}
+                            stream_buf = stream_buf[start_m.end():]
+                            in_think_tag = True
                 elif kind == "on_chain_end" and event.get("name") == "LangGraph":
                     msgs = event.get("data", {}).get("output", {}).get("messages", [])
                     if msgs and isinstance(msgs[-1], AIMessage):
-                        c = msgs[-1].content
-                        if isinstance(c, str):
-                            final_output = c
-                        elif isinstance(c, list):
-                            final_output = "".join(
-                                p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text"
-                            )
+                        final_output = _extract_visible_text(msgs[-1].content)
+
+            if stream_buf and not in_think_tag:
+                raw_chunks.append(stream_buf)
+                yield {"type": "token", "content": stream_buf}
 
             output = self._normalize_agent_output(final_output or "".join(raw_chunks) or "No response generated.")
             yield {"type": "progress", "step": "llm_generation_completed", "status": "completed", "meta": {"model": model}}

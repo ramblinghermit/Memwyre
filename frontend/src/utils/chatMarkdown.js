@@ -6,7 +6,7 @@ const markdown = new MarkdownIt({
     breaks: true,
 });
 
-const THINK_BLOCK_REGEX = /<(think|thinking)>([\s\S]*?)<\/\1>/gi;
+const THINK_BLOCK_REGEX = /<(think|thinking|thought)>([\s\S]*?)<\/\1>/gi;
 
 const normalizeWhitespace = (text = '') =>
     (text || '')
@@ -17,9 +17,9 @@ const normalizeWhitespace = (text = '') =>
 
 const stripMalformedThinking = (text = '') =>
     (text || '')
-        .replace(/<(think|thinking)>[\s\S]*$/i, '')
-        .replace(/<\/(think|thinking)>/gi, '')
-        .replace(/<(think|thinking)>/gi, '');
+        .replace(/<(think|thinking|thought)>[\s\S]*$/i, '')
+        .replace(/<\/(think|thinking|thought)>/gi, '')
+        .replace(/<(think|thinking|thought)>/gi, '');
 
 export const splitChatContent = (rawContent = '') => {
     const source = String(rawContent || '');
