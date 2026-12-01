@@ -2,39 +2,8 @@
   <div class="min-h-screen flex items-center justify-center font-sans text-zinc-900 dark:text-zinc-100 bg-[#FDFCFB] dark:bg-[#141414] p-4 sm:p-6 lg:p-8">
     <!-- Main Form Card Container -->
     <div class="w-full max-w-[440px] py-8">
-        <!-- ─── Continue As Known User State ─── -->
-        <div v-if="lastKnownUser" class="text-center space-y-6 animate-in fade-in duration-300">
-          <div class="flex justify-center flex-col items-center">
-            <div class="h-20 w-20 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 flex items-center justify-center text-3xl font-semibold border border-zinc-200 dark:border-zinc-700 shadow-sm mb-4">
-              {{ lastKnownUser.name ? lastKnownUser.name.charAt(0).toUpperCase() : 'U' }}
-            </div>
-            <h1 class="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mb-1">
-              Welcome back, {{ lastKnownUser.name }}
-            </h1>
-            <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ lastKnownUser.email }}</p>
-          </div>
-
-          <div class="pt-2">
-            <button
-              @click="continueAsUser"
-              class="w-full flex justify-center items-center py-2.5 px-4 rounded-lg text-sm font-medium text-white bg-[#1D9BF0] hover:bg-[#1A8CD8] shadow-sm transition-colors duration-200 cursor-pointer"
-            >
-              Continue as {{ lastKnownUser.name ? lastKnownUser.name.split(' ')[0] : 'User' }}
-            </button>
-          </div>
-
-          <div class="pt-4 border-t border-zinc-200 dark:border-zinc-800">
-            <button
-              @click="switchAccount"
-              class="text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-            >
-              Not you? Switch account
-            </button>
-          </div>
-        </div>
-
         <!-- ─── Standard Auth Form ─── -->
-        <div v-else class="space-y-6 animate-in fade-in duration-300">
+        <div class="space-y-6 animate-in fade-in duration-300">
           <!-- Header -->
           <div>
             <router-link to="/" class="inline-block mb-4 group transition-opacity hover:opacity-80">
@@ -248,7 +217,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useSignIn } from '@clerk/vue';
 import { useAuthStore } from '../stores/auth';
 import { useRouter, useRoute } from 'vue-router';
@@ -264,8 +233,6 @@ const showPassword = ref(false);
 const emailError = ref('');
 const loading = ref(false);
 const error = ref('');
-const lastKnownUser = ref(null);
-const lastProvider = ref(null);
 
 const { signIn, setActive } = useSignIn();
 const authStore = useAuthStore();
@@ -320,8 +287,6 @@ const handleSuccessfulLogin = async (defaultRedirect = '/memories') => {
 };
 
 const loginWithProvider = async (provider) => {
-  localStorage.setItem('lastProvider', provider);
-
   if (route.query.cli_port) sessionStorage.setItem('cli_port', route.query.cli_port);
   if (route.query.redirect_uri) sessionStorage.setItem('cli_redirect_uri', route.query.redirect_uri);
   if (route.query.client) sessionStorage.setItem('cli_client', route.query.client);
@@ -361,7 +326,6 @@ const handleLogin = async () => {
       if (window.Clerk?.user) {
         await authStore.syncWithClerk(window.Clerk.user, true);
       }
-      localStorage.setItem('lastProvider', 'email');
       await handleSuccessfulLogin();
     } else {
       error.value = 'Additional verification is required. Please check your email or try social login.';
@@ -399,35 +363,7 @@ onMounted(async () => {
   if (route.query.error) {
     error.value = 'Authentication failed. Please try again.';
   }
-
-  try {
-    const storedUser = localStorage.getItem('lastKnownUser');
-    const storedProvider = localStorage.getItem('lastProvider');
-    if (storedUser && storedProvider) {
-      lastKnownUser.value = JSON.parse(storedUser);
-      lastProvider.value = storedProvider;
-    }
-  } catch (e) {}
 });
-
-const continueAsUser = () => {
-  if (lastProvider.value && lastProvider.value !== 'email') {
-    loginWithProvider(lastProvider.value);
-  } else {
-    switchAccount();
-    email.value = lastKnownUser.value?.email || '';
-  }
-};
-
-const switchAccount = async () => {
-  lastKnownUser.value = null;
-  lastProvider.value = null;
-  localStorage.removeItem('lastKnownUser');
-  localStorage.removeItem('lastProvider');
-  step.value = 'email';
-
-  await nextTick();
-};
 </script>
 
 <style scoped>
