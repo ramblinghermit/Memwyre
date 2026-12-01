@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import json
 import os
@@ -783,20 +784,61 @@ ADDITIONAL AGENT INSTRUCTIONS:
             return
 
         class SearchMemoryInput(BaseModel):
-            query: str = Field(description="The query to search for in the brain vault.")
+            queries: Optional[List[str]] = Field(
+                default=None,
+                description="List of 1 to 5 focused search queries to run asynchronously in parallel (fan-out) against the Brain Vault.",
+            )
+            query: Optional[str] = Field(
+                default=None,
+                description="Single fallback query string if not passing `queries`.",
+            )
 
         tool_results: List[Dict[str, Any]] = []
         results: List[Dict[str, Any]] = []
 
-        async def search_memory_wrapper(query: str):
+        async def _run_single_search(q: str) -> List[Dict[str, Any]]:
             async with AsyncSessionLocal() as db:
-                res_list = await retrieval_service.search_memories(
-                    query=query, user_id=user_id, db=db, top_k=5, project_id=project_id
+                return await retrieval_service.search_memories(
+                    query=q, user_id=user_id, db=db, top_k=4, project_id=project_id
                 )
-            if not res_list:
+
+        async def search_memory_wrapper(queries: Optional[List[str]] = None, query: Optional[str] = None):
+            raw_list: List[str] = []
+            if queries:
+                raw_list.extend(queries)
+            if query:
+                raw_list.append(query)
+
+            cleaned_queries: List[str] = []
+            seen_q = set()
+            for q in raw_list:
+                q_str = (q or "").strip()
+                if q_str and q_str.lower() not in seen_q:
+                    seen_q.add(q_str.lower())
+                    cleaned_queries.append(q_str)
+                if len(cleaned_queries) >= 5:
+                    break
+
+            if not cleaned_queries:
+                return "No search queries provided."
+
+            batches = await asyncio.gather(
+                *(_run_single_search(q) for q in cleaned_queries),
+                return_exceptions=True,
+            )
+
+            merged: List[Dict[str, Any]] = []
+            for batch in batches:
+                if isinstance(batch, Exception):
+                    logger.warning(f"Fan-out sub-query failed: {batch}")
+                    continue
+                if batch:
+                    merged.extend(batch)
+
+            if not merged:
                 return "No relevant memories found."
             existing = results + tool_results
-            new_items = self._dedupe_results(res_list, existing=existing)
+            new_items = self._dedupe_results(merged, existing=existing)
             if not new_items:
                 return "No new memories found beyond those already retrieved."
             start_idx = len(existing) + 1
@@ -806,7 +848,7 @@ ADDITIONAL AGENT INSTRUCTIONS:
         search_tool = StructuredTool.from_function(
             func=search_memory_wrapper,
             name="search_memory",
-            description="Search for relevant memories, notes, and documents in the Brain Vault.",
+            description="Search the Brain Vault. Pass `queries=[...]` (up to 5 focused sub-queries) to execute fan-out searches asynchronously in parallel.",
             args_schema=SearchMemoryInput,
             coroutine=search_memory_wrapper,
         )
@@ -838,7 +880,8 @@ Retrieved Context:
 
 Rules:
 - Answer the user's exact question directly and concisely. Never roleplay, pitch features, lecture, or invent quizzes/exercises unless the user explicitly asks for one.
-- Ground every claim in Retrieved Context or `search_memory` tool results. If context is empty or insufficient, call `search_memory` with a focused query before answering. Never fabricate facts, projects, dates, or sources.
+- Ground every claim in Retrieved Context or `search_memory` tool results. Never fabricate facts, projects, dates, or sources.
+- If Retrieved Context is empty, incomplete, or the question spans multiple topics/projects/timeframes, call `search_memory` ONCE with `queries=[...]` (2-5 focused fan-out sub-queries) to search asynchronously in parallel before answering.
 - Cite sources inline using [1], [2], etc. immediately after each claim they support, matching the numbered items ([1], [2], ...) in Retrieved Context or `search_memory` (for example: "Priority 4 covers RAG pipelines [8]."). Only cite numbers present in context. Never add a separate "Sources:" list at the end.
 - Resolve relative dates against {question_date_str} and mention exact dates or titles when helpful.
 - Never output internal reasoning, `<think>`/`<thought>` tags, or meta-commentary. Use clean, concise Markdown without filler."""
@@ -870,8 +913,15 @@ Rules:
             async for event in app.astream_events({"messages": input_messages}, version="v2"):
                 kind = event.get("event")
                 if kind == "on_tool_start" and event.get("name") == "search_memory":
-                    q = (event.get("data", {}).get("input") or {}).get("query", "")
-                    yield {"type": "progress", "step": "tool_search_started", "status": "started", "meta": {"query": q}}
+                    tool_in = event.get("data", {}).get("input") or {}
+                    q_list = tool_in.get("queries") or ([tool_in["query"]] if tool_in.get("query") else [])
+                    q_display = ", ".join(str(x) for x in q_list if x)
+                    yield {
+                        "type": "progress",
+                        "step": "tool_search_started",
+                        "status": "started",
+                        "meta": {"query": q_display, "queries": q_list, "fanout_count": len(q_list)},
+                    }
                 elif kind == "on_tool_end" and event.get("name") == "search_memory":
                     yield {"type": "progress", "step": "tool_search_completed", "status": "completed", "meta": {"result_count": len(tool_results)}}
                 elif kind == "on_chat_model_stream":
