@@ -62,42 +62,78 @@ const getSourceIconSvg = (type = '') => {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="opacity-80 flex-shrink-0"><path d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7z"/></svg>';
 };
 
+const getSourceLabel = (src, num) => {
+    const meta = src?.metadata || {};
+    if (meta.url) {
+        try {
+            const host = new URL(meta.url).hostname.replace(/^www\./, '');
+            const slug = host.split('.')[0];
+            if (slug) return truncateText(slug, 20);
+        } catch {}
+    }
+    const rawTitle =
+        (src?.title && src.title !== 'Memory' && src.title !== 'Entity Profile' ? src.title : '') ||
+        meta.entity_name ||
+        meta.title ||
+        meta.source_title ||
+        meta.source ||
+        '';
+    if (rawTitle) return truncateText(rawTitle, 20);
+    return meta.type ? String(meta.type).toLowerCase() : `memory-${num}`;
+};
+
+const getSourceBadgeIcon = (src) => {
+    const meta = src?.metadata || {};
+    if (meta.url) {
+        try {
+            const host = new URL(meta.url).hostname.replace(/^www\./, '');
+            const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`;
+            return `<img src="${escapeAttr(faviconUrl)}" alt="" class="w-3 h-3 rounded-xs flex-shrink-0" loading="lazy" onerror="this.style.display='none'" />`;
+        } catch {}
+    }
+    return getSourceIconSvg(meta.type);
+};
+
 export const renderChatMarkdown = (text = '', sources = []) => {
     const html = markdown.render(text || '');
     if (!Array.isArray(sources) || sources.length === 0) return html;
 
     return html.replace(
-        /(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]+>)|\[(\d+(?:\s*,\s*\d+)*)\]/gi,
-        (match, tag, numsStr) => {
-            if (tag || !numsStr) return match;
-            const nums = numsStr
-                .split(',')
-                .map((s) => parseInt(s.trim(), 10))
-                .filter((n) => !Number.isNaN(n));
+        /(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]+>)|((?:\[(?:Result\s+)?\d+(?:\s*,\s*(?:Result\s+)?\d+)*\](?:\s*\[(?:Result\s+)?\d+(?:\s*,\s*(?:Result\s+)?\d+)*\])*))/gi,
+        (match, tag, citeGroup) => {
+            if (tag || !citeGroup) return match;
 
-            if (nums.length === 0) return match;
+            const nums = [];
+            const seen = new Set();
+            for (const m of citeGroup.matchAll(/\d+/g)) {
+                const n = parseInt(m[0], 10);
+                if (!Number.isNaN(n) && !seen.has(n)) {
+                    seen.add(n);
+                    nums.push(n);
+                }
+            }
 
-            const badges = nums.map((num) => {
-                const idx = num - 1;
-                const src = sources[idx];
-                if (!src) return `[${num}]`;
+            const valid = nums
+                .map((num) => ({ num, idx: num - 1, src: sources[num - 1] }))
+                .filter((item) => Boolean(item.src));
 
-                const meta = src.metadata || {};
-                const rawTitle =
-                    (src.title && src.title !== 'Memory' && src.title !== 'Entity Profile' ? src.title : '') ||
-                    meta.entity_name ||
-                    meta.title ||
-                    meta.source_title ||
-                    '';
-                const label = rawTitle ? truncateText(rawTitle, 18) : `Memory ${num}`;
-                const preview = (src.content || '').slice(0, 120);
-                const tooltip = rawTitle ? `${rawTitle}${preview ? ` — ${preview}` : ''}` : preview || `Source ${num}`;
-                const iconSvg = getSourceIconSvg(meta.type);
+            if (valid.length === 0) return match;
 
-                return `<button type="button" data-cite-index="${idx}" title="${escapeAttr(tooltip)}" class="inline-cite-badge not-prose inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-[11px] font-medium text-zinc-200 hover:text-white align-baseline cursor-pointer transition-colors leading-none">${iconSvg}<span>${escapeAttr(label)}</span></button>`;
-            });
+            const primary = valid[0];
+            const label = getSourceLabel(primary.src, primary.num);
+            const iconHtml = getSourceBadgeIcon(primary.src);
+            const extraCount = valid.length - 1;
+            const extraHtml = extraCount > 0 ? `<span class="text-zinc-400 font-normal">+${extraCount}</span>` : '';
 
-            return badges.join('');
+            const tooltip = valid
+                .map(({ num, src }) => {
+                    const title = getSourceLabel(src, num);
+                    const preview = (src.content || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+                    return preview ? `${title}: ${preview}` : title;
+                })
+                .join('\n');
+
+            return `<button type="button" data-cite-index="${primary.idx}" title="${escapeAttr(tooltip)}" class="inline-cite-badge not-prose inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-mono font-medium text-zinc-200 hover:text-white align-middle cursor-pointer transition-colors leading-tight">${iconHtml}<span>${escapeAttr(label)}</span>${extraHtml}</button>`;
         }
     );
 };
