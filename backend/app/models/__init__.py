@@ -17,4 +17,5 @@ from .token import VerificationToken
 from .project import Project
 from .entity_profile import EntityProfile
 from .workspace_connection import WorkspaceConnection
+from .published_space import PublishedSpace, PublishedVersion, ShareAuditLog
 

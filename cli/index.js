@@ -181,10 +181,59 @@ async function updateMcpConfig(ideKey, token) {
   p.log.success(`Successfully configured ${pc.cyan(ide.name)} at ${configPath}`);
 }
 
+async function handleImportCommand(target) {
+  if (!target) {
+    p.log.error('Usage: npx -y install-memwyre import <link-or-slug>');
+    process.exit(1);
+  }
+
+  let slug = target.trim();
+  let version = null;
+  const match = slug.match(/\/p\/([A-Za-z0-9_-]+)(?:\/v\/(\d+))?/);
+  if (match) {
+    slug = match[1];
+    if (match[2]) version = match[2];
+  } else {
+    slug = slug.replace(/\.md$/, '');
+  }
+
+  const apiBase = process.env.MEMWYRE_API_URL || 'https://server.memwyre.tech/api/v1';
+  const s = p.spinner();
+  try {
+    s.start(`Authenticating to import Space "${slug}"...`);
+    const token = process.env.MEMWYRE_API_KEY || await authenticate('CLI Import');
+    s.stop('Authenticated.');
+
+    s.start(`Importing "${slug}"${version ? ` (v${version})` : ''} into your Memwyre...`);
+    const url = `${apiBase}/public/spaces/${encodeURIComponent(slug)}/duplicate${version ? `?v=${version}` : ''}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const errBody = await res.text();
+      throw new Error(`Import failed (${res.status}): ${errBody}`);
+    }
+    const data = await res.json();
+    s.stop(`Imported ${data.memories_imported} memories into Space "${data.project_name}"!`);
+    p.outro(pc.green('Space imported! Open Memwyre or query it via your connected MCP client.'));
+    process.exit(0);
+  } catch (err) {
+    s.stop('Import failed.');
+    p.log.error(err.message);
+    process.exit(1);
+  }
+}
+
 async function main() {
   p.intro(pc.bgCyan(pc.black(' Memwyre MCP Installer ')));
 
   const args = process.argv.slice(2);
+  if (args[0] === 'import') {
+    await handleImportCommand(args[1]);
+    return;
+  }
+
   let selectedIde = null;
 
   // Simple argument parsing, e.g., --cursor, --claude, --vscode, --codex

@@ -141,6 +141,7 @@ class Settings(BaseSettings):
 
     # Feature Gating
     DEV_MODE: bool = False  # True = bypass all subscription checks
+    ENABLE_PUBLIC_SPACES: bool = True  # Feature flag for "Publish a Space" shareability
     FREE_MEMORY_LIMIT: int = 50
     FREE_DOCUMENT_LIMIT: int = 10
     FREE_CHAT_LIMIT: int = 30

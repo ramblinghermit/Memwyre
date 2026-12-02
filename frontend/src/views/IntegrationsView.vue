@@ -581,8 +581,7 @@ import chromeIcon from '@/assets/chrome-logo-svgrepo-com.svg';
 import windsurfIcon from '@/assets/windsurf-color.svg';
 import codexIcon from '@/assets/codex-color.svg';
 import opencodeIcon from '@/assets/opencode-color.svg';
-import museIcon from '@/assets/muse-color.svg';
-import openaiDotsIcon from '@/assets/openai-dots-color.svg';
+import museIcon from '@/assets/muse-icon.png';
 
 const route = useRoute();
 const router = useRouter();
@@ -963,7 +962,8 @@ const integrationCategories = ref([
           { title: 'Cross-tool sync', desc: 'Memories from Claude Code, Cursor, and Grok sessions are instantly available to your Dots' },
           { title: 'Full tool access', desc: 'search_memwyre, save_memory, list_memories, get_inbox, and 6 more tools' }
         ],
-        icon: openaiDotsIcon,
+        icon: openaiIcon,
+        darkInvert: true,
         isPro: true,
         protocol: 'Model Context Protocol (MCP)',
         typeLabel: 'Always-On Agent Connector',

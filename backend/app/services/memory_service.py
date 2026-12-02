@@ -41,6 +41,10 @@ class MemoryService:
 
         embedding_id = str(uuid.uuid4())
 
+        if project_id is None:
+            from app.api.deps import resolve_project_id
+            project_id = await resolve_project_id(db, user.id, None)
+
         auto_approve = True
         user_settings = user.settings
 

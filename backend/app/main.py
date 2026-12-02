@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
-from app.routers import auth, retrieval, llm, documents, memory, export, prompts, llm_api, inbox, user_keys, ws, settings as user_settings, feedback, chat_api, ingest, billing, admin, admin_bypass, bypass, projects, context, discovery, plugin, connectors, webhooks
+from app.routers import auth, retrieval, llm, documents, memory, export, prompts, llm_api, inbox, user_keys, ws, settings as user_settings, feedback, chat_api, ingest, billing, admin, admin_bypass, bypass, projects, context, discovery, plugin, connectors, webhooks, public_spaces
 from app.db.base import Base
 from app.db.session import engine
 import app.models # Register models
@@ -34,6 +34,26 @@ async def lifespan(app: FastAPI):
     # Create tables
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+    # Backfill any legacy memories/documents with NULL project_id into their user's 'default' Space
+    try:
+        from sqlalchemy import select
+        from app.api.deps import resolve_project_id
+        from app.models.document import Document
+        from app.models.memory import Memory
+
+        async with AsyncSessionLocal() as db:
+            null_mems = (await db.execute(select(Memory).where(Memory.project_id.is_(None)))).scalars().all()
+            null_docs = (await db.execute(select(Document).where(Document.project_id.is_(None)))).scalars().all()
+            if null_mems or null_docs:
+                default_proj_cache: dict[int, int] = {}
+                for row in [*null_mems, *null_docs]:
+                    if row.user_id not in default_proj_cache:
+                        default_proj_cache[row.user_id] = await resolve_project_id(db, row.user_id, None)
+                    row.project_id = default_proj_cache[row.user_id]
+                await db.commit()
+    except Exception as e:
+        print(f"Default Space backfill skipped: {e}")
 
     # Start background tasks
     if "pytest" not in sys.modules:
@@ -86,6 +106,8 @@ app.include_router(documents.router, prefix=f"{settings.API_V1_STR}/documents", 
 app.include_router(ingest.router, prefix=f"{settings.API_V1_STR}/ingest", tags=["ingest"])
 app.include_router(memory.router, prefix=f"{settings.API_V1_STR}/memory", tags=["memory"])
 app.include_router(projects.router, prefix=f"{settings.API_V1_STR}/projects", tags=["projects"])
+app.include_router(public_spaces.router, prefix=f"{settings.API_V1_STR}/projects", tags=["public-spaces"])
+app.include_router(public_spaces.public_router, prefix=f"{settings.API_V1_STR}/public/spaces", tags=["public-spaces"])
 app.include_router(context.router, prefix=f"{settings.API_V1_STR}/context", tags=["context"])
 app.include_router(export.router, prefix=f"{settings.API_V1_STR}/export", tags=["export"])
 app.include_router(prompts.router, prefix=f"{settings.API_V1_STR}/prompts", tags=["prompts"])
@@ -111,6 +133,7 @@ app.include_router(bypass.router, prefix=f"{settings.API_V1_STR}/bypass", tags=[
 
 # Agent-Readiness: .well-known discovery endpoints (mounted at root, not under /api/v1)
 app.include_router(discovery.router)
+app.include_router(public_spaces.md_router)
 
 @app.get("/")
 async def root(request: Request):

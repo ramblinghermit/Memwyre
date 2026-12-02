@@ -253,6 +253,16 @@
             Restore
           </button>
           
+          <!-- Share Button -->
+          <button 
+            v-if="!proj.archived_at"
+            @click="openPublishModal(proj)"
+            class="px-3 py-1.5 border border-gray-200 dark:border-zinc-700/80 hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-700 dark:text-zinc-300 text-xs font-medium rounded-full transition-colors cursor-pointer flex items-center justify-center gap-1 shrink-0"
+            title="Share Space"
+          >
+            <span>Share</span>
+          </button>
+
           <!-- Edit Button -->
           <button 
             @click="openEditModal(proj)"
@@ -390,6 +400,15 @@
             </button>
 
             <button 
+              v-if="!proj.archived_at"
+              @click="openPublishModal(proj)"
+              class="px-2.5 py-1 rounded-full border border-gray-200 dark:border-zinc-700/80 text-xs font-medium text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              title="Share Space"
+            >
+              Share
+            </button>
+
+            <button 
               @click="openEditModal(proj)"
               class="p-1.5 rounded-lg text-gray-400 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-white hover:bg-gray-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               title="Edit space"
@@ -480,6 +499,12 @@
       @cancel="showConfirmModal = false"
     />
 
+    <PublishSpaceModal
+      :is-open="isPublishModalOpen"
+      :project="publishingProject"
+      @close="isPublishModalOpen = false"
+    />
+
   </div>
 </template>
 
@@ -489,9 +514,17 @@ import { useToast } from 'vue-toastification';
 import { useProjectStore } from '../stores/project';
 import WorkspaceModal from '../components/WorkspaceModal.vue';
 import ConfirmationModal from '../components/ConfirmationModal.vue';
+import PublishSpaceModal from '../components/PublishSpaceModal.vue';
 
 const projectStore = useProjectStore();
 const toast = useToast();
+
+const isPublishModalOpen = ref(false);
+const publishingProject = ref(null);
+const openPublishModal = (proj) => {
+  publishingProject.value = proj;
+  isPublishModalOpen.value = true;
+};
 
 const activeTab = ref('active');
 const searchQuery = ref('');
