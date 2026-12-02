@@ -384,8 +384,8 @@ import claudecodeLogo from '@/assets/claudecode-color.svg';
 import grokLogo from '@/assets/grok-color.svg';
 import openclawLogo from '@/assets/openclaw-color.svg';
 import opencodeLogo from '@/assets/opencode-color.svg';
-import museLogo from '@/assets/muse-color.svg';
-import openaiDotsLogo from '@/assets/openai-dots-color.svg';
+import museLogo from '@/assets/muse-icon.png';
+import openaiDotsLogo from '@/assets/openai.svg';
 import NumericBgAnimation from '@/components/landing/NumericBgAnimation.vue';
 import SiteFooter from '@/components/SiteFooter.vue';
 </script>

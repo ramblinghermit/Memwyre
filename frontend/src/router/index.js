@@ -211,6 +211,18 @@ export function createAppRouter({ ssr = false } = {}) {
                         meta: { requiresAuth: false, seo: PUBLIC_ROUTE_SEO['/'] }
                     },
                     {
+                        path: 'p/:slug',
+                        name: 'public-space',
+                        component: () => import('../views/PublicSpaceView.vue'),
+                        meta: { requiresAuth: false }
+                    },
+                    {
+                        path: 'p/:slug/v/:version',
+                        name: 'public-space-version',
+                        component: () => import('../views/PublicSpaceView.vue'),
+                        meta: { requiresAuth: false }
+                    },
+                    {
                         path: 'use-cases',
                         name: 'use-cases',
                         component: () => import('../views/UseCaseView.vue'),
