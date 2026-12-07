@@ -217,7 +217,7 @@
               <p class="text-sm text-zinc-500 dark:text-zinc-400">
                 Already have an account?
                 <router-link
-                  to="/login"
+                  :to="{ path: '/login', query: route.query }"
                   class="font-semibold text-zinc-900 dark:text-zinc-100 hover:underline transition-colors ml-1"
                 >
                   Sign in
@@ -311,15 +311,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onUnmounted, nextTick } from 'vue';
-import { useRouter } from 'vue-router';
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
 import { useSignUp } from '@clerk/vue';
 import { useAuthStore } from '../stores/auth';
 import { useToast } from 'vue-toastification';
 import LoadingLogo from '@/components/common/LoadingLogo.vue';
 import heroBg from '@/assets/hero-bg-v4.jpg';
+import { persistCliAuthParams, getPendingCliAuth, completeCliAuthRedirect } from '../utils/cliAuth';
 
 const router = useRouter();
+const route = useRoute();
 const { signUp, setActive } = useSignUp();
 const authStore = useAuthStore();
 const toast = useToast();
@@ -393,25 +395,42 @@ const onOtpPaste = (event) => {
 // ─── Provider Login ───
 const loginWithProvider = async (provider) => {
   localStorage.setItem('lastProvider', provider);
+  persistCliAuthParams(route.query);
   if (!signUp.value) {
     error.value = 'Authentication service is still loading. Please try again.';
     return;
   }
   const strategy = provider === 'google' ? 'oauth_google' : 'oauth_github';
+  const pending = getPendingCliAuth(route.query);
+  const completeTarget = (pending.cliPort || pending.redirectUri) ? '/login?cli_complete=1' : '/memories';
   try {
     await signUp.value.authenticateWithRedirect({
       strategy,
       redirectUrl: `${window.location.origin}/sso-callback`,
-      redirectUrlComplete: '/memories',
+      redirectUrlComplete: completeTarget,
     });
   } catch (err) {
     error.value = err?.errors?.[0]?.longMessage || err?.message || 'Social sign-up failed.';
   }
 };
 
+onMounted(() => {
+  persistCliAuthParams(route.query);
+});
+
 onUnmounted(() => {
   clearInterval(_resendTimer);
 });
+
+const finishSignupRedirect = async () => {
+  try {
+    const redirected = await completeCliAuthRedirect(route.query);
+    if (redirected) return;
+  } catch (e) {
+    console.error('Failed to generate CLI token after signup', e);
+  }
+  router.push('/memories');
+};
 
 // ─── Step 1: Registration ───
 const handleRegister = async () => {
@@ -439,7 +458,7 @@ const handleRegister = async () => {
         await authStore.syncWithClerk(window.Clerk.user, true);
       }
       toast.success('Account created! Welcome to Memwyre 🎉');
-      router.push('/memories');
+      await finishSignupRedirect();
       return;
     }
 
@@ -481,7 +500,7 @@ const handleVerifyOtp = async () => {
     localStorage.setItem('lastProvider', 'email');
 
     toast.success('Email verified! Welcome to Memwyre 🎉');
-    router.push('/memories');
+    await finishSignupRedirect();
   } catch (err) {
     otpError.value =
       err?.errors?.[0]?.longMessage ||

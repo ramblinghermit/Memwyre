@@ -766,7 +766,9 @@ export function createAppRouter({ ssr = false } = {}) {
         const authStore = await getSyncedAuthStore();
 
         // If already signed in and visiting /login or /signup (base path), redirect to target or /memories
-        if (authStore.isAuthenticated && (to.name === 'login' || to.name === 'register')) {
+        // Never redirect away when completing a CLI / extension callback (?cli_port=..., ?redirect_uri=..., or ?cli_complete=1)
+        const hasCliCallback = Boolean(to.query?.cli_port || to.query?.redirect_uri || to.query?.cli_complete);
+        if (authStore.isAuthenticated && !hasCliCallback && (to.name === 'login' || to.name === 'register')) {
             const redirectTarget = typeof to.query?.redirect === 'string' && to.query.redirect.startsWith('/')
                 ? to.query.redirect
                 : '/memories';

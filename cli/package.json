@@ -1,14 +1,20 @@
 {
   "name": "install-memwyre",
-  "version": "1.0.6",
-  "description": "Zero-friction MCP installer for Memwyre",
+  "version": "1.1.0",
+  "description": "Zero-friction MCP installer and memory bootstrap for Memwyre",
   "main": "index.js",
   "type": "module",
   "bin": {
     "install-memwyre": "./index.js"
   },
+  "files": [
+    "index.js",
+    "scanner.js",
+    "sync.js"
+  ],
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test scanner.test.mjs"
   },
   "dependencies": {
     "@clack/prompts": "^0.7.0",

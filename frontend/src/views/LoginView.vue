@@ -15,6 +15,15 @@
             <p class="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 sm:whitespace-nowrap">
               Sign in to resume continuous context across all your AI tools.
             </p>
+            <div
+              v-if="cliInfo.cliPort || cliInfo.redirectUri"
+              class="mt-3 px-3 py-2 rounded-lg border border-sky-200 dark:border-sky-900/50 bg-sky-50/70 dark:bg-sky-950/30 text-xs text-sky-800 dark:text-sky-200 flex items-center gap-2"
+            >
+              <LoadingLogo v-if="cliAuthorizing" size="sm" class="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {{ cliAuthorizing ? `Authorizing ${cliInfo.clientName}...` : `Authorizing CLI connection for ${cliInfo.clientName}` }}
+              </span>
+            </div>
           </div>
 
           <!-- Socials Login on Top -->
@@ -204,7 +213,7 @@
             <p class="text-sm text-zinc-500 dark:text-zinc-400">
               Don't have an account?
               <router-link
-                to="/signup"
+                :to="{ path: '/signup', query: route.query }"
                 class="font-semibold text-zinc-900 dark:text-zinc-100 hover:underline transition-colors ml-1"
               >
                 Sign up
@@ -217,14 +226,19 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useSignIn } from '@clerk/vue';
 import { useAuthStore } from '../stores/auth';
 import { useRouter, useRoute } from 'vue-router';
 import { useToast } from 'vue-toastification';
-import api from '../services/api';
 import LoadingLogo from '@/components/common/LoadingLogo.vue';
 import heroBg from '@/assets/hero-bg-v4.jpg';
+import {
+  persistCliAuthParams,
+  getPendingCliAuth,
+  clearCliAuthParams,
+  completeCliAuthRedirect,
+} from '../utils/cliAuth';
 
 const step = ref('email'); // 'email' | 'password'
 const email = ref('');
@@ -233,12 +247,15 @@ const showPassword = ref(false);
 const emailError = ref('');
 const loading = ref(false);
 const error = ref('');
+const cliAuthorizing = ref(false);
 
 const { signIn, setActive } = useSignIn();
 const authStore = useAuthStore();
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
+
+const cliInfo = computed(() => getPendingCliAuth(route.query));
 
 const proceedToPassword = () => {
   if (!email.value || !/\S+@\S+\.\S+/.test(email.value)) {
@@ -260,26 +277,12 @@ const handleSuccessfulLogin = async (defaultRedirect = '/memories') => {
     toast.success(`Welcome back, ${authStore.user.name}!`);
   }
 
-  const redirectUri = route.query.redirect_uri || sessionStorage.getItem('cli_redirect_uri');
-  const cliPort = route.query.cli_port || sessionStorage.getItem('cli_port');
-  const clientName = route.query.client || sessionStorage.getItem('cli_client') || 'CLI Auto-Generated';
-
-  if (redirectUri || cliPort) {
-    try {
-      const res = await api.post('/user/api-keys', { name: clientName });
-      const newKey = res.data.key;
-
-      sessionStorage.removeItem('cli_redirect_uri');
-      sessionStorage.removeItem('cli_port');
-      sessionStorage.removeItem('cli_client');
-
-      const targetUri = cliPort ? `http://localhost:${cliPort}/callback` : redirectUri;
-      window.location.href = `${targetUri}?token=${newKey}`;
-      return;
-    } catch (e) {
-      console.error('Failed to generate CLI token', e);
-      toast.error('Failed to authenticate CLI.');
-    }
+  try {
+    const redirected = await completeCliAuthRedirect(route.query);
+    if (redirected) return;
+  } catch (e) {
+    console.error('Failed to generate CLI token', e);
+    toast.error('Failed to authenticate CLI.');
   }
 
   const redirectPath = route.query.redirect || defaultRedirect;
@@ -287,9 +290,7 @@ const handleSuccessfulLogin = async (defaultRedirect = '/memories') => {
 };
 
 const loginWithProvider = async (provider) => {
-  if (route.query.cli_port) sessionStorage.setItem('cli_port', route.query.cli_port);
-  if (route.query.redirect_uri) sessionStorage.setItem('cli_redirect_uri', route.query.redirect_uri);
-  if (route.query.client) sessionStorage.setItem('cli_client', route.query.client);
+  persistCliAuthParams(route.query);
 
   if (!signIn.value) {
     error.value = 'Authentication service is still loading. Please try again.';
@@ -297,11 +298,13 @@ const loginWithProvider = async (provider) => {
   }
 
   const strategy = provider === 'google' ? 'oauth_google' : 'oauth_github';
+  const pending = getPendingCliAuth(route.query);
+  const completeTarget = (pending.cliPort || pending.redirectUri) ? '/login?cli_complete=1' : '/memories';
   try {
     await signIn.value.authenticateWithRedirect({
       strategy,
       redirectUrl: `${window.location.origin}/sso-callback`,
-      redirectUrlComplete: '/memories',
+      redirectUrlComplete: completeTarget,
     });
   } catch (err) {
     error.value = err?.errors?.[0]?.longMessage || err?.message || 'Social sign-in failed.';
@@ -343,20 +346,33 @@ const handleLogin = async () => {
 };
 
 onMounted(async () => {
-  if (route.query.cli_port) sessionStorage.setItem('cli_port', route.query.cli_port);
-  if (route.query.redirect_uri) sessionStorage.setItem('cli_redirect_uri', route.query.redirect_uri);
-  if (route.query.client) sessionStorage.setItem('cli_client', route.query.client);
+  if (!route.query.cli_port && !route.query.redirect_uri && !route.query.cli_complete) {
+    clearCliAuthParams();
+  } else {
+    persistCliAuthParams(route.query);
+  }
 
-  const cliPort = route.query.cli_port || sessionStorage.getItem('cli_port');
-  const redirectUri = route.query.redirect_uri || sessionStorage.getItem('cli_redirect_uri');
+  const { cliPort, redirectUri } = getPendingCliAuth(route.query);
 
-  if (window.Clerk?.session && (cliPort || redirectUri)) {
-    try {
-      await authStore.fetchUser();
-      await handleSuccessfulLogin();
-      return;
-    } catch (e) {
-      console.warn('Existing session auto-login for CLI failed:', e);
+  if (cliPort || redirectUri) {
+    const start = Date.now();
+    while (!window.Clerk?.loaded && Date.now() - start < 3000) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (window.Clerk?.session) {
+      cliAuthorizing.value = true;
+      try {
+        if (window.Clerk?.user) {
+          await authStore.syncWithClerk(window.Clerk.user, true);
+        } else {
+          await authStore.fetchUser();
+        }
+        await handleSuccessfulLogin();
+        return;
+      } catch (e) {
+        cliAuthorizing.value = false;
+        console.warn('Existing session auto-login for CLI failed:', e);
+      }
     }
   }
 

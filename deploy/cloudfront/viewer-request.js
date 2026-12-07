@@ -18,6 +18,27 @@ function handler(event) {
     var uri = request.uri;
 
     var host = headers.host ? headers.host.value : "";
+    var qsObj = request.querystring || {};
+
+    function serializeQuery(qs) {
+        var parts = [];
+        for (var k in qs) {
+            if (!Object.prototype.hasOwnProperty.call(qs, k)) continue;
+            var entry = qs[k];
+            if (entry && entry.multiValue && entry.multiValue.length > 0) {
+                for (var idx = 0; idx < entry.multiValue.length; idx++) {
+                    parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(entry.multiValue[idx].value || ""));
+                }
+            } else if (entry && typeof entry.value === "string" && entry.value !== "") {
+                parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(entry.value));
+            } else {
+                parts.push(encodeURIComponent(k));
+            }
+        }
+        return parts.length > 0 ? "?" + parts.join("&") : "";
+    }
+
+    var querySuffix = serializeQuery(qsObj);
 
     // 1. WWW Redirect
     if (host === "www.memwyre.tech") {
@@ -25,7 +46,7 @@ function handler(event) {
             statusCode: 301,
             statusDescription: "Moved Permanently",
             headers: {
-                "location": { "value": "https://memwyre.tech" + uri }
+                "location": { "value": "https://memwyre.tech" + uri + querySuffix }
             }
         };
     }
@@ -130,7 +151,7 @@ function handler(event) {
             statusCode: 301,
             statusDescription: "Moved Permanently",
             headers: {
-                "location": { "value": "https://app.memwyre.tech" + cleanUri }
+                "location": { "value": "https://app.memwyre.tech" + cleanUri + querySuffix }
             }
         };
     }

@@ -10,8 +10,8 @@ import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useClerk } from '@clerk/vue';
 import { useAuthStore } from '../stores/auth';
-import api from '../services/api';
 import LoadingLogo from '@/components/common/LoadingLogo.vue';
+import { completeCliAuthRedirect, getPendingCliAuth } from '../utils/cliAuth';
 
 const clerk = useClerk();
 const router = useRouter();
@@ -23,32 +23,22 @@ onMounted(async () => {
     if (!clerk.value) {
       throw new Error('Clerk not initialized');
     }
+    const pending = getPendingCliAuth();
+    const fallbackUrl = (pending.cliPort || pending.redirectUri) ? '/login?cli_complete=1' : '/memories';
     await clerk.value.handleRedirectCallback({
-      signInFallbackRedirectUrl: '/memories',
-      signUpFallbackRedirectUrl: '/memories',
+      signInFallbackRedirectUrl: fallbackUrl,
+      signUpFallbackRedirectUrl: fallbackUrl,
     });
 
     if (window.Clerk?.user) {
       await authStore.syncWithClerk(window.Clerk.user, true);
     }
 
-    const redirectUri = sessionStorage.getItem('cli_redirect_uri');
-    const cliPort = sessionStorage.getItem('cli_port');
-    const clientName = sessionStorage.getItem('cli_client') || 'CLI Auto-Generated';
-
-    if (redirectUri || cliPort) {
-      try {
-        const res = await api.post('/user/api-keys', { name: clientName });
-        const newKey = res.data.key;
-        sessionStorage.removeItem('cli_redirect_uri');
-        sessionStorage.removeItem('cli_port');
-        sessionStorage.removeItem('cli_client');
-        const targetUri = cliPort ? `http://localhost:${cliPort}/callback` : redirectUri;
-        window.location.href = `${targetUri}?token=${newKey}`;
-        return;
-      } catch (e) {
-        console.error('Failed to generate CLI token after SSO', e);
-      }
+    try {
+      const redirected = await completeCliAuthRedirect();
+      if (redirected) return;
+    } catch (e) {
+      console.error('Failed to generate CLI token after SSO', e);
     }
 
     router.replace('/memories');
