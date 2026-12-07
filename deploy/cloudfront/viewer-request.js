@@ -83,6 +83,7 @@ function handler(event) {
         "/ai-memory-benchmark-locomo", "/memwyre-vs-mem0", "/memwyre-vs-supermemory",
         "/memwyre-vs-zep", "/chatgpt-memory", "/claude-memory", "/cursor-memory",
         "/mcp-memory", "/openclaw-memory", "/grok-bot-memory", "/opencode-memory",
+        "/cross-agent-coding-memory",
         "/privacy-policy", "/terms", "/about"
     ];
 

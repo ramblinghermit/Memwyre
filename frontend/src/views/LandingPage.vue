@@ -100,7 +100,7 @@
     <div class="w-full h-px bg-gray-300/80 pointer-events-none select-none relative z-30"></div>
 
     <!-- Scrollytelling Continuous Memory Section -->
-    <ScrollytellingMemory />
+    <ScrollytellingMemory id="features" />
 
     <!-- Section Divider -->
     <div class="w-full h-px bg-gray-300/80 pointer-events-none select-none relative z-30"></div>
@@ -1669,77 +1669,6 @@
       <SiteFooter craft-paper class="!bg-transparent !mt-12 sm:!mt-16" />
     </div>
 
-    <!-- Directory & Launch Badges (Detectable but visually hidden) -->
-    <div class="sr-only" style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;">
-      <a href="https://www.scrolllaunch.com/products/memwyre?utm_source=badge&utm_medium=embed&utm_campaign=memwyre&ref=scrolllaunch"
-        target="_blank" rel="noopener noreferrer">
-        <img src="https://www.scrolllaunch.com/api/badge/memwyre" alt="Featured on ScrollLaunch" width="220" height="48"
-          loading="lazy" />
-      </a>
-      <a href="https://fazier.com/launches/memwyre.tech" target="_blank" rel="noopener noreferrer">
-        <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=light" width="120" alt="Fazier badge" />
-      </a>
-      <a href="https://startupfa.me/s/memwyre?utm_source=memwyre.tech" target="_blank" rel="noopener noreferrer">
-        <img src="https://startupfa.me/badges/featured-badge-small.webp" alt="Memwyre - Featured on Startup Fame" width="224" height="36" />
-      </a>
-      <a href="https://startupfa.me/s/memwyre?utm_source=memwyre.tech" target="_blank" rel="noopener noreferrer">
-        <img src="https://startupfa.me/badges/featured-badge.webp" alt="Memwyre - Featured on Startup Fame" width="171" height="54" />
-      </a>
-      <a target="_blank" href="https://goodaitools.com/ai/memwyre" rel="noopener noreferrer">
-        <img src="https://goodaitools.com/assets/images/badge.png" alt="Good AI Tools" height="54" loading="lazy" />
-      </a>
-      <a target="_blank" href="https://acidtools.com/ai/memwyre" rel="noopener noreferrer">
-        <img src="https://acidtools.com/assets/images/badge.png" alt="Acid Tools" height="54" loading="lazy" />
-      </a>
-      <a href="https://turbo0.com/item/memwyre" target="_blank" rel="noopener noreferrer">
-        <img src="https://img.turbo0.com/badge-listed-light.svg" alt="Listed on Turbo0" style="height: 54px; width: auto;" loading="lazy" />
-      </a>
-      <a href="https://navfolders.com" target="_blank" rel="noopener noreferrer">
-        <img src="https://navfolders.com/badge/nav_transparent.svg" alt="NavFolders" width="200" height="54" loading="lazy" />
-      </a>
-      <a href="https://www.aat.ee/?ref=badge" target="_blank" rel="noopener noreferrer" title="Featured on aat.ee">
-        <img src="https://www.aat.ee/images/badges/featured-badge-light.svg" alt="Featured on aat.ee" width="200" height="54" loading="lazy" />
-      </a>
-      <a href="https://tinyhunt.dev/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://r2.direasy-multi-tenant.focusapps.app/uploads/616d0b1a-3979-4b8c-94d1-b4f1fedd3ead/1783232956807/nynif7cioz/featured-on-light.svg" alt="Featured on TinyHunt" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://saashunt.best/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://saashunt.best/images/badges/featured-on-light.svg" alt="Featured on SaasHunt" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://shipthing.com/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://shipthing.com/shipthing/images/badges/featured-on-light.svg" alt="Featured on ShipThing" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://smolhunt.com/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://smolhunt.com/smolhunt/images/badges/featured-on-light.svg" alt="Featured on Smol Hunt" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://smolsaas.com/projects/himansh-shivhare?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://smolsaas.com/smolsaas/images/badges/featured-on-light.svg" alt="Featured on Smol Saas" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://lift-off.sh/p/himansh-shivhare" target="_blank" title="LiftOff launch badge" rel="noopener noreferrer">
-        <img src="https://lift-off.sh/images/badges/badgeLaunchedLight.webp" alt="LiftOff launch badge" width="200" height="auto" loading="lazy" />
-      </a>
-      <a href="https://1000tools.best/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://1000tools.best/images/badges/featured-on-light.svg" alt="Featured on 1000 Tools" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://1000ai.best/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://1000ai.best/images/badges/featured-on-light.svg" alt="Featured on 1000 AI" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://smollaunchpad.com/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://smollaunchpad.com/smollaunchpad/images/badges/featured-on-light.svg" alt="Featured on Smol LaunchPad" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://smollist.com/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://smollist.com/smollist/images/badges/featured-on-light.svg" alt="Featured on Smol List" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://smolstartup.com/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://smolstartup.com/smolstartup/images/badges/featured-on-light.svg" alt="Featured on Smol Startup" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://devhub.best/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://r2.direasy-multi-tenant.focusapps.app/uploads/616d0b1a-3979-4b8c-94d1-b4f1fedd3ead/1783239702078/53yqmim54zv/featured-on-light.svg" alt="Featured on DevHub" style="height:44px;width:auto"/>
-      </a>
-      <a href="https://launch01.com/projects/memwyre?utm_source=badge" target="_blank" rel="noopener noreferrer">
-        <img src="https://r2.direasy-multi-tenant.focusapps.app/uploads/616d0b1a-3979-4b8c-94d1-b4f1fedd3ead/1782997254784/3uiqk91geh6/featured-on-light.svg" alt="Featured on Launch01" style="height:44px;width:auto"/>
-      </a>
-    </div>
 
   </div>
 

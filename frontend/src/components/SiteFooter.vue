@@ -76,6 +76,8 @@ const props = defineProps({
             :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">ChatGPT</router-link>
           <router-link to="/grok-bot-memory"
             :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">Grok Bot</router-link>
+          <router-link to="/cross-agent-coding-memory"
+            :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">Cross-Agent Sync</router-link>
           <router-link to="/mcp-memory"
             :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">Universal MCP</router-link>
         </div>
@@ -89,6 +91,8 @@ const props = defineProps({
             :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">What is Memory?</router-link>
           <router-link to="/research/context-engineering"
             :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">Context Engineering</router-link>
+          <router-link to="/research/best-vector-databases-agent-memory"
+            :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">Best Vector DBs</router-link>
           <router-link to="/research/vector-database-vs-agent-memory"
             :class="['text-sm font-medium transition-colors', (craftPaper || dark) ? 'text-zinc-300 hover:text-[#D97757]' : 'text-black hover:text-[#D97757]']">Vector DB vs Memory</router-link>
           <router-link to="/blog"

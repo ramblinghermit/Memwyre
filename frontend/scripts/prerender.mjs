@@ -123,6 +123,7 @@ async function prerender() {
 </script>`;
     const appHtmlClean = template
         .replace('<!--app-html-->', '')
+        .replace('<meta name="robots" content="index, follow" />', '<meta name="robots" content="noindex, nofollow" />')
         .replace('</head>', `${appRedirectScript}</head>`);
     await writeFile(path.join(distDir, 'app.html'), appHtmlClean, 'utf-8');
 
@@ -236,10 +237,11 @@ async function prerender() {
         return 'monthly';
     }
 
+    const buildDate = new Date().toISOString().split('T')[0];
     let sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
     PRERENDER_ROUTES.forEach((route) => {
         const loc = `https://memwyre.tech${route === '/' ? '/' : route}`;
-        sitemapXml += `  <url>\n    <loc>${loc}</loc>\n    <changefreq>${getChangefreq(route)}</changefreq>\n    <priority>${getPriority(route)}</priority>\n  </url>\n`;
+        sitemapXml += `  <url>\n    <loc>${loc}</loc>\n    <lastmod>${buildDate}</lastmod>\n    <changefreq>${getChangefreq(route)}</changefreq>\n    <priority>${getPriority(route)}</priority>\n  </url>\n`;
     });
     sitemapXml += `</urlset>\n`;
 

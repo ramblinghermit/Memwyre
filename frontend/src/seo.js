@@ -47,7 +47,7 @@ export const PRERENDER_ROUTES = [
 ];
 
 export const DEFAULT_SEO = {
-  title: 'Memwyre | AI Memory Platform — Persistent Shared Memory for Every AI',
+  title: 'Memwyre | Persistent Shared AI Memory Layer & MCP',
   description:
     'Memwyre is the AI Memory Platform that gives every AI tool, agent, and conversation a persistent, shared memory. Connect to Cursor, VS Code, ChatGPT, Claude, and more.',
   ogType: 'website',
@@ -110,7 +110,7 @@ export const PUBLIC_ROUTE_SEO = {
       'Get in touch with the Memwyre team. Reach out directly to himansh@memwyre.tech or submit a message for developer support and sales inquiries.',
   },
   '/': {
-    title: 'Memwyre | AI Memory Platform — Persistent Shared Memory for Every AI',
+    title: 'Memwyre | Persistent Shared AI Memory Layer & MCP',
     description:
       'Memwyre is the AI Memory Platform that gives every AI tool, agent, and conversation a persistent, shared memory. Connect to Cursor, VS Code, ChatGPT, Claude, and more.',
   },
@@ -251,7 +251,7 @@ export const PUBLIC_ROUTE_SEO = {
   '/research/what-is-ai-memory': {
     title: 'What is AI Memory? The Architecture of Long-Term Context',
     description: 'Explore the technical architecture of AI memory, from flat vector embeddings to hierarchical entity graphs, and how it solves LLM amnesia.',
-    canonical: 'https://memwyre.com/research/what-is-ai-memory',
+    canonical: 'https://memwyre.tech/research/what-is-ai-memory',
     ogType: 'article',
     jsonLd: JSON.stringify({
         "@context": "https://schema.org",
@@ -259,13 +259,13 @@ export const PUBLIC_ROUTE_SEO = {
         "headline": "What is AI Memory? The Architecture of Long-Term Context",
         "description": "Explore the technical architecture of AI memory, from flat vector embeddings to hierarchical entity graphs.",
         "author": { "@type": "Organization", "name": "Himansh Shivhare" },
-        "publisher": { "@type": "Organization", "name": "Memwyre", "logo": { "@type": "ImageObject", "url": "https://memwyre.com/logo.png" } }
+        "publisher": { "@type": "Organization", "name": "Memwyre", "logo": { "@type": "ImageObject", "url": "https://memwyre.tech/logo.png" } }
     })
   },
   '/research/context-engineering': {
     title: 'What is Context Engineering? The 2026 Guide for Developers',
     description: 'Prompt engineering is dead. Learn how Context Engineering and hierarchical entity graphs are replacing standard RAG for production AI agents.',
-    canonical: 'https://memwyre.com/research/context-engineering',
+    canonical: 'https://memwyre.tech/research/context-engineering',
     ogType: 'article',
     jsonLd: JSON.stringify({
         "@context": "https://schema.org",
@@ -273,11 +273,11 @@ export const PUBLIC_ROUTE_SEO = {
         "headline": "What is Context Engineering? The 2026 Guide for Developers",
         "description": "Prompt engineering is dead. Learn how Context Engineering and hierarchical entity graphs are replacing standard RAG for production AI agents.",
         "author": { "@type": "Organization", "name": "Himansh Shivhare" },
-        "publisher": { "@type": "Organization", "name": "Memwyre", "logo": { "@type": "ImageObject", "url": "https://memwyre.com/logo.png" } }
+        "publisher": { "@type": "Organization", "name": "Memwyre", "logo": { "@type": "ImageObject", "url": "https://memwyre.tech/logo.png" } }
     })
   },
   '/ai-memory-benchmark-locomo': {
-    title: 'LoCoMo Benchmark Report & Dataset | Evaluating AI Agent Memory Networks | Memwyre',
+    title: 'LoCoMo Benchmark Report & Dataset | AI Agent Memory | Memwyre',
     description: 'Explore the LoCoMo benchmark dataset and evaluation report: 1,986 questions across 10 long-term conversational histories comparing Memwyre, Mem0, and Zep.',
     ogImage: '/blog-covers/ai-memory-benchmark-locomo-v2.png',
   },
@@ -298,11 +298,11 @@ export const PUBLIC_ROUTE_SEO = {
     description: 'Compare Memwyre and Zep: active developer client integrations and entity mapping vs backend database session history logs.',
   },
   '/chatgpt-memory': {
-    title: 'ChatGPT Memory | Persistent Context & Long-Term Memory for OpenAI',
+    title: 'ChatGPT Persistent Memory Across Tools | Memwyre',
     description: 'Connect ChatGPT to a unified, long-term memory graph. Save developer guidelines, schemas, and context across all your browser chat sessions.',
   },
   '/claude-memory': {
-    title: 'Claude Code & Desktop Persistent Memory | CLI Session State | Memwyre',
+    title: 'Claude Code & Desktop Persistent Memory | Memwyre',
     description: 'Setup persistent long-term memory for Anthropic Claude Desktop and Claude Code CLI. Retain context across terminal sessions via remote MCP server gateway.',
   },
   '/grok-bot-memory': {
@@ -311,18 +311,18 @@ export const PUBLIC_ROUTE_SEO = {
     ogImage: '/blog-covers/grok-bot-shared-memory.png',
   },
   '/cursor-memory': {
-    title: 'Cursor Memory & Shared Context | Persistent Codebase Memory for Cursor AI',
+    title: 'Cursor AI Persistent & Shared Memory | MCP Setup | Memwyre',
     description: 'Enable sub-300ms persistent memory for Cursor Composer and Chat. Retain developer rules, shared cross-session context, and schemas without re-indexing.',
   },
   '/research/vector-database-vs-agent-memory': {
-    title: 'Vector Database vs AI Agent Memory: Can a Vector DB Be Agent Memory? | Memwyre',
+    title: 'Vector Database vs AI Agent Memory | Memwyre Research',
     description:
       'Can a vector database be agent memory? Compare vector databases (Pinecone, Qdrant, Weaviate) vs AI agent memory platforms on multi-hop reasoning, latency & benchmarks.',
     canonical: 'https://memwyre.tech/research/vector-database-vs-agent-memory',
     ogType: 'article',
   },
   '/opencode-memory': {
-    title: 'OpenCode Memory Plugin: Persistent Memory, RAM Fix & Session State | Memwyre',
+    title: 'OpenCode Memory Plugin — Persistent Session & RAM Fix | Memwyre',
     description:
       'The top-rated persistent memory plugin for OpenCode. Eliminate desktop GUI RAM leaks, V8 GC freezes, and CLI session reset. Persistent memory across runs with Memwyre.',
   },
@@ -336,14 +336,14 @@ export const PUBLIC_ROUTE_SEO = {
     description: 'Link any Model Context Protocol (MCP) client to your personal memory layer. Secure, remote context gateway supporting Cursor, Claude, VS Code, and Windsurf.',
   },
   '/cross-agent-coding-memory': {
-    title: 'Cross-Agent Coding Memory: Synchronize OpenCode, Cursor & Claude Code | Memwyre',
+    title: 'Cross-Agent Coding Memory: OpenCode, Cursor & Claude | Memwyre',
     description:
       'Eliminate AI coding agent silos. Synchronize persistent memory across OpenCode CLI, Cursor Composer, and Claude Code with a single unified Memwyre vault.',
     canonical: 'https://memwyre.tech/cross-agent-coding-memory',
     ogType: 'article',
   },
   '/research/best-vector-databases-agent-memory': {
-    title: 'Best Vector Databases for AI Agent Memory in Production | Memwyre Research',
+    title: 'Best Vector Databases for AI Agent Memory | Memwyre',
     description:
       'Comprehensive benchmark comparing Qdrant, Pinecone, Cloudflare Vectorize, and pgvector for AI agent memory workloads on latency, price/performance, and multi-hop reasoning.',
     canonical: 'https://memwyre.tech/research/best-vector-databases-agent-memory',
@@ -546,7 +546,9 @@ export function getSeoForPath(path = '/') {
       'rag-vs-memory-long-term-knowledge': '2026-04-09T08:00:00Z',
       'best-ai-agent-memories': '2026-09-29T08:00:00Z',
       'best-alternatives-to-mem0': '2026-09-29T08:00:00Z',
-      'how-to-vibe-code-without-hitting-daily-limits': '2026-09-29T08:00:00Z'
+      'how-to-vibe-code-without-hitting-daily-limits': '2026-09-29T08:00:00Z',
+      'muse-code-persistent-memory': '2026-10-01T08:00:00Z',
+      'openai-dots-memory': '2026-10-01T08:00:00Z'
     };
     const pubDate = blogDates[slug] || '2026-03-01T08:00:00Z';
     jsonLdData.push({
@@ -571,14 +573,29 @@ export function getSeoForPath(path = '/') {
       },
       'url': canonical
     });
-  } else if (normalizedPath === '/research/what-is-ai-memory' || normalizedPath === '/ai-memory-benchmark-locomo' || normalizedPath === '/research/context-engineering' || normalizedPath === '/research/vector-database-vs-agent-memory') {
+  } else if (
+    [
+      '/research/what-is-ai-memory',
+      '/ai-memory-benchmark-locomo',
+      '/research/context-engineering',
+      '/research/vector-database-vs-agent-memory',
+      '/research/best-vector-databases-agent-memory',
+      '/cross-agent-coding-memory',
+    ].includes(normalizedPath)
+  ) {
     const techDates = {
       '/research/what-is-ai-memory': '2026-03-10T08:00:00Z',
       '/ai-memory-benchmark-locomo': '2026-03-25T08:00:00Z',
       '/research/context-engineering': '2026-03-20T08:00:00Z',
-      '/research/vector-database-vs-agent-memory': '2026-04-01T08:00:00Z'
+      '/research/vector-database-vs-agent-memory': '2026-04-01T08:00:00Z',
+      '/research/best-vector-databases-agent-memory': '2026-10-15T08:00:00Z',
+      '/cross-agent-coding-memory': '2026-10-15T08:00:00Z'
     };
     const pubDate = techDates[normalizedPath] || '2026-03-01T08:00:00Z';
+    const modDates = {
+      '/ai-memory-benchmark-locomo': '2026-07-22T08:00:00Z',
+    };
+    const modDate = modDates[normalizedPath] || pubDate;
     jsonLdData.push({
       '@context': 'https://schema.org',
       '@type': 'TechArticle',
@@ -586,9 +603,9 @@ export function getSeoForPath(path = '/') {
       'description': routeSeo.description || DEFAULT_SEO.description,
       'image': socialImageUrl,
       'datePublished': pubDate,
-      'dateModified': pubDate,
+      'dateModified': modDate,
       'author': {
-        '@type': 'Organization',
+        '@type': 'Person',
         'name': 'Himansh Shivhare'
       },
       'publisher': {
